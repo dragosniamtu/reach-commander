@@ -44,10 +44,10 @@ public sealed class SubtitleSyncMailboxTests
         string WriteOrphan(string result)
         {
             var id = Guid.NewGuid().ToString("N");
-            File.WriteAllText(Path.Combine(requests, id + ".json"), "{}");
-            File.WriteAllText(Path.Combine(results, id + ".json"), result == "completed"
+            WriteWorkerResult(Path.Combine(results, id + ".json"), result == "completed"
                 ? JsonSerializer.Serialize(new { version = 1, id, state = "completed", percent = 100 })
                 : result);
+            File.WriteAllText(Path.Combine(requests, id + ".json"), "{}");
             return id;
         }
     }
@@ -72,7 +72,7 @@ public sealed class SubtitleSyncMailboxTests
         while ((request = Directory.Exists(requests) ? Directory.EnumerateFiles(requests, "*.json").FirstOrDefault() : null) is null)
             await Task.Delay(10, timeout.Token);
         var id = Path.GetFileNameWithoutExtension(request);
-        File.WriteAllText(Path.Combine(root, "repair-results", id + ".json"), JsonSerializer.Serialize(new
+        WriteWorkerResult(Path.Combine(root, "repair-results", id + ".json"), JsonSerializer.Serialize(new
         {
             version = 1, id, state = "completed", percent = 100, offsetMilliseconds = -500, timeScale = scale,
         }));
@@ -86,6 +86,14 @@ public sealed class SubtitleSyncMailboxTests
         Assert.Empty(Directory.EnumerateFiles(requests));
         Assert.Empty(Directory.EnumerateFiles(Path.Combine(root, "repair-results")));
         Assert.Equal("retain", File.ReadAllText(Path.Combine(root, "requests", "generation.json")));
+    }
+
+    private static void WriteWorkerResult(string path, string contents)
+    {
+        // Match the worker's atomic publication: readers must never see an open or partial file.
+        var temporary = path + ".tmp";
+        File.WriteAllText(temporary, contents);
+        File.Move(temporary, path);
     }
 
     private static Task ReadyAsync(string root) => File.WriteAllTextAsync(Path.Combine(root, "repair-status.json"), JsonSerializer.Serialize(new

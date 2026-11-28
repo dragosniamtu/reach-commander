@@ -22,3 +22,9 @@
 - Screenshot review caught the pre-existing 680px shell minimum width, which table-only overflow checks missed. A pane-bounds regression check reproduced the clipping before the shell fix, then passed afterward. The bounded mobile shell also prevents long directory listings from expanding both panes.
 - Reviewed the final 390px pane screenshots in all themes. `git diff --check` passed.
 - Release preparation: full frontend suite passed (608 tests); release-tag and documentation contracts passed (22 tests). Prepared v1.7.1 notes and updated the pinned installer version after the user requested publication.
+
+## Publication follow-up
+
+The v1.7.1 tag's Windows validation exposed two existing fixture races before publication: a one-second source-management deadline with a thread-blocking gate, and subtitle result files made visible before their writer closed. The follow-up uses an explicitly released asynchronous gate with a five-second deadline and atomically publishes fixture results, matching the worker. It changes test code only, retaining all assertions. The v1.7.1 tag remains intact; v1.7.2 is prepared for publication.
+
+Validation after fixture fixes: 961 unit and 165 integration tests passed on Windows, all 19 related tests passed, and the three formerly flaky cases passed in ten consecutive runs. All 22 release/documentation checks passed.

@@ -238,17 +238,23 @@ public sealed class SourceManagementCoordinatorTests
         };
         var delay = new ReleaseFirstMonitorDelay();
         var gate = new BlockingFirstCancelMutationGate();
-        var coordinator = Coordinator(gateway, gate: gate, monitorDelay: delay);
+        await using var coordinator = Coordinator(gateway, gate: gate, monitorDelay: delay);
 
-        await coordinator.AddAsync(Request, default);
-        delay.ReleaseFirst.TrySetResult();
-        await gate.FirstCancelStarted.Task.WaitAsync(TimeSpan.FromSeconds(1));
+        try
+        {
+            await coordinator.AddAsync(Request, default);
+            delay.ReleaseFirst.TrySetResult();
+            await gate.FirstCancelStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
 
-        await coordinator.AddAsync(Request, default);
-        await gate.SecondCancelCompleted.Task.WaitAsync(TimeSpan.FromSeconds(1));
-        gate.AllowFirstCancelReturn.Set();
+            await coordinator.AddAsync(Request, default);
+            await gate.SecondCancelCompleted.Task.WaitAsync(TimeSpan.FromSeconds(5));
 
-        Assert.Equal(2, gate.CancelDrainCount);
+            Assert.Equal(2, gate.CancelDrainCount);
+        }
+        finally
+        {
+            gate.AllowFirstCancelReturn.TrySetResult();
+        }
     }
 
     [Fact]
@@ -529,7 +535,8 @@ public sealed class SourceManagementCoordinatorTests
         public TaskCompletionSource SecondCancelCompleted { get; } =
             new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-        public ManualResetEventSlim AllowFirstCancelReturn { get; } = new(false);
+        public TaskCompletionSource AllowFirstCancelReturn { get; } =
+            new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         public IAsyncDisposable? TryEnter() => throw new NotSupportedException();
 
@@ -538,13 +545,13 @@ public sealed class SourceManagementCoordinatorTests
             CancellationToken cancellationToken) => Task.FromResult<ISystemMutationDrain?>(
                 new BlockingDrain(this));
 
-        private void CancelDrain()
+        private async ValueTask CancelDrainAsync()
         {
             var count = Interlocked.Increment(ref _cancelCount);
             if (count == 1)
             {
                 FirstCancelStarted.TrySetResult();
-                AllowFirstCancelReturn.Wait(TimeSpan.FromSeconds(2));
+                await AllowFirstCancelReturn.Task;
             }
             else
             {
@@ -561,7 +568,7 @@ public sealed class SourceManagementCoordinatorTests
             {
                 if (Interlocked.Exchange(ref _disposed, 1) == 0)
                 {
-                    owner.CancelDrain();
+                    return owner.CancelDrainAsync();
                 }
 
                 return ValueTask.CompletedTask;

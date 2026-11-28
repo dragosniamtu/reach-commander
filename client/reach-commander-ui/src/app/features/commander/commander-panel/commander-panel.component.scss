@@ -18,4 +18,5 @@
 .panel-status { display: flex; gap: 14px; align-items: center; min-height: 27px; padding: 0 9px; border-top: 1px solid var(--line); color: var(--text-4); background: var(--surface-2); font: 10px/1 var(--font-mono); }
 .path-status { min-width: 0; margin-left: auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 @keyframes spin { to { transform: rotate(360deg); } }
+@media (max-width: 900px) { .empty-state { top: 76px; } }
 @media (prefers-reduced-motion: reduce) { .panel { transition: none; }.loading span { animation: none; } }

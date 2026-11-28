@@ -1,18 +1,34 @@
 <div class="table-scroll">
-  <table aria-label="Directory contents">
+  <div class="mobile-sort">
+    <label>
+      <span>Sort by</span>
+      <select #sortSelect aria-label="Sort files by" [value]="panel().sortColumn" (change)="changeSort(sortSelect.value)">
+        @for (column of sortColumns; track column.value) {
+          <option [value]="column.value">{{ column.label }}</option>
+        }
+      </select>
+    </label>
+    <button type="button" (click)="sortRequested.emit(panel().sortColumn)"
+      [attr.aria-label]="panel().sortDirection === 'ascending' ? 'Sort descending' : 'Sort ascending'">
+      <span aria-hidden="true">{{ panel().sortDirection === 'ascending' ? '↑' : '↓' }}</span>
+      {{ panel().sortDirection === 'ascending' ? 'Ascending' : 'Descending' }}
+    </button>
+  </div>
+  <table role="table" aria-label="Directory contents">
     <colgroup><col class="name-col"/><col class="ext-col"/><col class="size-col"/><col class="date-col"/><col class="attr-col"/></colgroup>
-    <thead>
-      <tr>
-        <th [attr.aria-sort]="ariaSort('name')"><button type="button" data-sort="name" (click)="sortRequested.emit('name')">Name</button></th>
-        <th [attr.aria-sort]="ariaSort('extension')"><button type="button" data-sort="extension" (click)="sortRequested.emit('extension')">Ext</button></th>
-        <th [attr.aria-sort]="ariaSort('size')"><button type="button" data-sort="size" (click)="sortRequested.emit('size')">Size</button></th>
-        <th [attr.aria-sort]="ariaSort('modifiedAt')"><button type="button" data-sort="modifiedAt" (click)="sortRequested.emit('modifiedAt')">Modified</button></th>
-        <th [attr.aria-sort]="ariaSort('attributes')"><button type="button" data-sort="attributes" (click)="sortRequested.emit('attributes')">Attr</button></th>
+    <thead role="rowgroup">
+      <tr role="row">
+        <th role="columnheader" [attr.aria-sort]="ariaSort('name')"><button type="button" data-sort="name" (click)="sortRequested.emit('name')">Name</button></th>
+        <th role="columnheader" [attr.aria-sort]="ariaSort('extension')"><button type="button" data-sort="extension" (click)="sortRequested.emit('extension')">Ext</button></th>
+        <th role="columnheader" [attr.aria-sort]="ariaSort('size')"><button type="button" data-sort="size" (click)="sortRequested.emit('size')">Size</button></th>
+        <th role="columnheader" [attr.aria-sort]="ariaSort('modifiedAt')"><button type="button" data-sort="modifiedAt" (click)="sortRequested.emit('modifiedAt')">Modified</button></th>
+        <th role="columnheader" [attr.aria-sort]="ariaSort('attributes')"><button type="button" data-sort="attributes" (click)="sortRequested.emit('attributes')">Attr</button></th>
       </tr>
     </thead>
-    <tbody>
+    <tbody role="rowgroup">
       @for (row of rows(); track row.relativePath; let rowIndex = $index) {
         <tr
+          role="row"
           [class.cursor]="panel().cursorIndex === rowIndex"
           [class.selected]="isSelected(row)"
           [class.parent]="row.isParent"
@@ -25,7 +41,7 @@
           [cdkContextMenuTriggerData]="{ row: row }"
           (contextmenu)="selectContextRow(rowIndex, row, $event)"
         >
-          <td class="name-cell">
+          <td role="cell" class="name-cell">
             <span class="name-content">
               @let kind = iconKind(row);
               <span class="type-icon" [class]="kind" aria-hidden="true">
@@ -42,10 +58,19 @@
               @if (row.isSymbolicLink) { <span class="link-mark" title="Symbolic link">↗</span> }
             </span>
           </td>
-          <td class="muted">{{ row.extension ?? '' }}</td>
-          <td class="size-cell">{{ row.size | fileSize }}</td>
-          <td class="muted">{{ row.modifiedAt ? (row.modifiedAt | date:'yyyy-MM-dd HH:mm') : '' }}</td>
-          <td class="muted attr-cell" [title]="row.attributes">{{ row.attributes }}</td>
+          <td role="cell" class="muted extension-cell">
+            @if (row.extension) { <span class="mobile-only">Ext: </span>{{ row.extension }} }
+            @else { <span class="mobile-only">{{ row.isParent ? 'Parent folder' : row.type === 'directory' ? 'Folder' : 'File' }}</span> }
+          </td>
+          <td role="cell" class="size-cell" [class.mobile-empty]="row.size === null">
+            <span class="mobile-only">Size: </span>{{ row.size | fileSize }}
+          </td>
+          <td role="cell" class="muted date-cell" [class.mobile-empty]="!row.modifiedAt">
+            <span class="mobile-only">Modified: </span>{{ row.modifiedAt ? (row.modifiedAt | date:'yyyy-MM-dd HH:mm') : '' }}
+          </td>
+          <td role="cell" class="muted attr-cell" [class.mobile-empty]="!row.attributes" [title]="row.attributes">
+            <span class="mobile-only">Attr: </span>{{ row.attributes }}
+          </td>
         </tr>
       }
     </tbody>

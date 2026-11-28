@@ -30,6 +30,20 @@ export class FileTableComponent {
   readonly subtitleReadinessMessage = input<string | null>(null);
   readonly subtitlesRequested = output<FileTableRow>();
   readonly rows = computed(() => buildVisibleRows(this.panel()));
+  readonly sortColumns = [
+    { value: 'name', label: 'Name' },
+    { value: 'extension', label: 'Extension' },
+    { value: 'size', label: 'Size' },
+    { value: 'modifiedAt', label: 'Modified' },
+    { value: 'attributes', label: 'Attributes' },
+  ] as const;
+
+  changeSort(value: string): void {
+    const column = this.sortColumns.find((candidate) => candidate.value === value);
+    if (column && column.value !== this.panel().sortColumn) {
+      this.sortRequested.emit(column.value);
+    }
+  }
 
   ariaSort(column: PanelState['sortColumn']): 'ascending' | 'descending' | 'none' {
     return this.panel().sortColumn === column ? this.panel().sortDirection : 'none';

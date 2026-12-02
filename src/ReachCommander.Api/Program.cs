@@ -36,6 +36,7 @@ var app = builder.Build();
 
 app.UseForwardedHeaders();
 app.UseExceptionHandler();
+app.UseReachCommanderPathBase(app.Configuration);
 app.Use(async (context, next) =>
 {
     if (context.Request.Path.StartsWithSegments("/api"))

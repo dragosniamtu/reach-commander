@@ -6,6 +6,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <AngularProjectDirectory>$(MSBuildProjectDirectory)\..\..\client\reach-commander-ui</AngularProjectDirectory>
     <BuildAngularOnPublish Condition="'$(BuildAngularOnPublish)' == ''">true</BuildAngularOnPublish>
+    <AngularBaseHref Condition="'$(AngularBaseHref)' == ''">/</AngularBaseHref>
   </PropertyGroup>
 
   <ItemGroup>
@@ -22,7 +23,8 @@
   <Target Name="BuildAngularForPublish" BeforeTargets="ComputeFilesToPublish"
           Condition="'$(BuildAngularOnPublish)' == 'true'">
     <Exec Command="npm ci" WorkingDirectory="$(AngularProjectDirectory)" />
-    <Exec Command="npm run build" WorkingDirectory="$(AngularProjectDirectory)" />
+    <Exec Command="npm run build -- --base-href &quot;$(AngularBaseHref)&quot;" WorkingDirectory="$(AngularProjectDirectory)" />
+    <Exec Command="npm run verify:pwa -- &quot;$(AngularBaseHref)&quot;" WorkingDirectory="$(AngularProjectDirectory)" />
   </Target>
 
   <Target Name="CopyAngularAssets" AfterTargets="ComputeFilesToPublish"

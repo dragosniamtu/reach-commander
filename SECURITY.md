@@ -26,6 +26,18 @@ Specific source folders remain recommended. The advanced whole-home option requi
 
 On macOS, the corresponding security state is `~/Library/Application Support/ReachCommander/data/auth/account.json` and `~/Library/Application Support/ReachCommander/data/keys`. Preserve and protect both together during backup or migration. Docker Desktop telemetry reflects its Linux container/VM and should not be treated as complete native Mac hardware monitoring.
 
+## Shared-origin path hosting
+
+`ReachCommander__PathBase=/rc` restricts serving to `/rc` and scopes session and
+antiforgery cookies to that path. It does **not** isolate ReachCommander from other
+applications on the same origin. Scripts in a sibling application can issue
+same-origin requests, obtain antiforgery tokens, and act with the browser's
+ReachCommander session; browser storage is also shared. Cookie paths and service
+worker scopes are routing controls, not security boundaries. Only place mutually
+trusted applications on one origin; use separate origins when isolation is required.
+See [path-hosting migration](docs/deployment/path-base.md) before moving a former
+root installation, especially if its root-scoped PWA is already installed.
+
 ## Supported version
 
 Security fixes target the current `master` branch. Older commits and local modifications are not maintained as separate supported releases.

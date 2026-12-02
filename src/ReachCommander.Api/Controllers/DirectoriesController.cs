@@ -17,6 +17,6 @@ public sealed class DirectoriesController(IDirectoryMutationService service) : C
     {
         var entry = FileEntryDto.FromEntry(
             await service.CreateAsync(request.ToModel(), cancellationToken));
-        return Created($"/api/files?sourceId={Uri.EscapeDataString(request.SourceId)}&path={Uri.EscapeDataString(entry.RelativePath)}", entry);
+        return Created($"{Request.PathBase}/api/files?sourceId={Uri.EscapeDataString(request.SourceId)}&path={Uri.EscapeDataString(entry.RelativePath)}", entry);
     }
 }

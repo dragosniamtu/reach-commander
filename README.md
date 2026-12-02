@@ -183,6 +183,11 @@ Existing, older Ubuntu installations must rerun the latest checksum-verified ins
 
 ## Docker deployment
 
+Root hosting remains the default. To serve the complete application at `/rc/`, pair
+`ReachCommander__PathBase=/rc` with an Angular build using `--base-href /rc/`.
+See [hosting under a path](docs/deployment/path-base.md) for the Docker build,
+native publish, proxy contract, and migration/rollback procedure.
+
 The checked-in Compose file uses disposable demo roots under `dev-sources/`:
 
 ```powershell

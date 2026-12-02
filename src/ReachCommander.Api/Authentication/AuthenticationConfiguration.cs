@@ -42,6 +42,7 @@ public static class AuthenticationConfiguration
             .AddCookie(options =>
             {
                 options.Cookie.Name = "ReachCommander.Session";
+                options.Cookie.Path = CookiePath(configuration);
                 options.Cookie.HttpOnly = true;
                 options.Cookie.SameSite = SameSiteMode.Strict;
                 options.Cookie.SecurePolicy = CookieSecurePolicy(configuration, environment);
@@ -61,6 +62,7 @@ public static class AuthenticationConfiguration
         {
             options.HeaderName = AntiforgeryHeaderName;
             options.Cookie.Name = "ReachCommander.Antiforgery";
+            options.Cookie.Path = CookiePath(configuration);
             options.Cookie.HttpOnly = true;
             options.Cookie.SameSite = SameSiteMode.Strict;
             options.Cookie.SecurePolicy = CookieSecurePolicy(configuration, environment);
@@ -168,6 +170,12 @@ public static class AuthenticationConfiguration
             StringComparison.OrdinalIgnoreCase,
             out var remaining) &&
         (remaining == PathString.Empty || remaining == "/");
+
+    private static string CookiePath(IConfiguration configuration)
+    {
+        var pathBase = PathBaseConfiguration.ReadPathBase(configuration);
+        return pathBase.Length == 0 ? "/" : pathBase;
+    }
 
     private static CookieSecurePolicy CookieSecurePolicy(
         IConfiguration configuration,

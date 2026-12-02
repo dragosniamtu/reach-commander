@@ -6,6 +6,28 @@ namespace ReachCommander.IntegrationTests;
 public sealed class DirectoriesApiTests(ReachCommanderApiFactory factory)
     : IClassFixture<ReachCommanderApiFactory>
 {
+    [Theory]
+    [InlineData("")]
+    [InlineData("/rc")]
+    public async Task Created_location_resolves_below_the_configured_base(string pathBase)
+    {
+        await using var scopedFactory = new ReachCommanderApiFactory(
+            useRealSecurity: false,
+            configurationOverrides: new Dictionary<string, string?>
+            {
+                ["ReachCommander:PathBase"] = pathBase,
+            });
+        using var client = scopedFactory.CreateClient();
+        var response = await client.PostAsJsonAsync(
+            $"{pathBase}/api/directories",
+            new { sourceId = "media", parentLogicalPath = "/Photos", name = "New folder" });
+
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        Assert.Equal($"{pathBase}/api/files?sourceId=media&path=%2FPhotos%2FNew%20folder",
+            response.Headers.Location?.OriginalString);
+        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync(response.Headers.Location)).StatusCode);
+    }
+
     [Fact]
     public async Task Create_directory_returns_created_logical_entry()
     {

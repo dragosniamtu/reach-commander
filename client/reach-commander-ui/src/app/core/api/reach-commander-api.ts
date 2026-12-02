@@ -1,3 +1,4 @@
+import { ApplicationUrls } from './application-urls';
 import {
   HttpClient,
   HttpEvent,
@@ -7,7 +8,7 @@ import {
   HttpResponse,
   HttpUploadProgressEvent,
 } from '@angular/common/http';
-import { Injectable } from '@angular/core';
+import { Injectable, inject } from '@angular/core';
 import { filter, firstValueFrom, map, Observable } from 'rxjs';
 import {
   CommanderApiPort,
@@ -60,29 +61,31 @@ import {
 
 @Injectable({ providedIn: 'root' })
 export class ReachCommanderApi extends CommanderApiPort {
+  private readonly apiBase = inject(ApplicationUrls).apiBase;
+
   constructor(private readonly http: HttpClient) {
     super();
   }
 
   getSystemMetrics(): Promise<SystemMetricsDto> {
-    return firstValueFrom(this.http.get<SystemMetricsDto>('/api/system-metrics'));
+    return firstValueFrom(this.http.get<SystemMetricsDto>(`${this.apiBase}/system-metrics`));
   }
 
   getSystemUpdate(): Promise<SystemUpdateStatusDto> {
-    return firstValueFrom(this.http.get<SystemUpdateStatusDto>('/api/system-update'));
+    return firstValueFrom(this.http.get<SystemUpdateStatusDto>(`${this.apiBase}/system-update`));
   }
 
   checkSystemUpdate(): Promise<SystemUpdateStatusDto> {
-    return firstValueFrom(this.http.post<SystemUpdateStatusDto>('/api/system-update/check', null));
+    return firstValueFrom(this.http.post<SystemUpdateStatusDto>(`${this.apiBase}/system-update/check`, null));
   }
 
   applySystemUpdate(): Promise<SystemUpdateStatusDto> {
-    return firstValueFrom(this.http.post<SystemUpdateStatusDto>('/api/system-update/apply', null));
+    return firstValueFrom(this.http.post<SystemUpdateStatusDto>(`${this.apiBase}/system-update/apply`, null));
   }
 
   async downloadSystemUpdateSupportBundle(): Promise<SystemUpdateSupportBundleDownload> {
     const response = await firstValueFrom(
-      this.http.post('/api/system-update/support-bundle', null, {
+      this.http.post(`${this.apiBase}/system-update/support-bundle`, null, {
         observe: 'response',
         responseType: 'blob',
       }),
@@ -95,20 +98,20 @@ export class ReachCommanderApi extends CommanderApiPort {
 
   getSourceManagementStatus(): Promise<SourceManagementCapabilityDto> {
     return firstValueFrom(
-      this.http.get<SourceManagementCapabilityDto>('/api/source-management/status'),
+      this.http.get<SourceManagementCapabilityDto>(`${this.apiBase}/source-management/status`),
     );
   }
 
   addSource(request: SourceAddRequestDto): Promise<SourceManagementOperationDto> {
     return firstValueFrom(
-      this.http.post<SourceManagementOperationDto>('/api/source-management/sources', request),
+      this.http.post<SourceManagementOperationDto>(`${this.apiBase}/source-management/sources`, request),
     );
   }
 
   removeSource(sourceId: string): Promise<SourceManagementOperationDto> {
     return firstValueFrom(
       this.http.delete<SourceManagementOperationDto>(
-        `/api/source-management/sources/${encodeURIComponent(sourceId)}`,
+        `${this.apiBase}/source-management/sources/${encodeURIComponent(sourceId)}`,
       ),
     );
   }
@@ -116,18 +119,18 @@ export class ReachCommanderApi extends CommanderApiPort {
   getSourceManagementOperation(operationId: string): Promise<SourceManagementOperationDto> {
     return firstValueFrom(
       this.http.get<SourceManagementOperationDto>(
-        `/api/source-management/operations/${encodeURIComponent(operationId)}`,
+        `${this.apiBase}/source-management/operations/${encodeURIComponent(operationId)}`,
       ),
     );
   }
 
   getSources(): Promise<readonly SourceDto[]> {
-    return firstValueFrom(this.http.get<readonly SourceDto[]>('/api/sources'));
+    return firstValueFrom(this.http.get<readonly SourceDto[]>(`${this.apiBase}/sources`));
   }
 
   listFiles(sourceId: string, path: string): Promise<readonly FileEntryDto[]> {
     const params = new HttpParams().set('sourceId', sourceId).set('path', path);
-    return firstValueFrom(this.http.get<readonly FileEntryDto[]>('/api/files', { params }));
+    return firstValueFrom(this.http.get<readonly FileEntryDto[]>(`${this.apiBase}/files`, { params }));
   }
 
   async listArchive(
@@ -140,7 +143,7 @@ export class ReachCommanderApi extends CommanderApiPort {
       .set('archivePath', archivePath)
       .set('path', internalPath);
     const response = await firstValueFrom(
-      this.http.get<ArchiveDirectoryTransport>('/api/archives/entries', { params }),
+      this.http.get<ArchiveDirectoryTransport>(`${this.apiBase}/archives/entries`, { params }),
     );
     return {
       sourceId: response.sourceId,
@@ -167,11 +170,11 @@ export class ReachCommanderApi extends CommanderApiPort {
 
   getInfo(sourceId: string, path: string): Promise<FileEntryDto> {
     const params = new HttpParams().set('sourceId', sourceId).set('path', path);
-    return firstValueFrom(this.http.get<FileEntryDto>('/api/files/info', { params }));
+    return firstValueFrom(this.http.get<FileEntryDto>(`${this.apiBase}/files/info`, { params }));
   }
 
   getUploadLimits(): Promise<UploadLimitsDto> {
-    return firstValueFrom(this.http.get<UploadLimitsDto>('/api/uploads/limits'));
+    return firstValueFrom(this.http.get<UploadLimitsDto>(`${this.apiBase}/uploads/limits`));
   }
 
   uploadFiles(target: UploadTarget, files: readonly File[]): Observable<UploadEvent> {
@@ -183,7 +186,7 @@ export class ReachCommanderApi extends CommanderApiPort {
     const params = new HttpParams()
       .set('sourceId', target.sourceId)
       .set('path', target.directoryPath);
-    const request = new HttpRequest('POST', '/api/uploads', formData, {
+    const request = new HttpRequest('POST', `${this.apiBase}/uploads`, formData, {
       params,
       reportProgress: true,
     });
@@ -207,18 +210,18 @@ export class ReachCommanderApi extends CommanderApiPort {
 
   previewBatchRename(request: BatchRenamePreviewRequestDto): Promise<BatchRenamePreviewDto> {
     return firstValueFrom(
-      this.http.post<BatchRenamePreviewDto>('/api/batch-renames/preview', request),
+      this.http.post<BatchRenamePreviewDto>(`${this.apiBase}/batch-renames/preview`, request),
     );
   }
 
   previewRename(request: ExactRenamePreviewRequestDto): Promise<BatchRenamePreviewDto> {
-    return firstValueFrom(this.http.post<BatchRenamePreviewDto>('/api/renames/preview', request));
+    return firstValueFrom(this.http.post<BatchRenamePreviewDto>(`${this.apiBase}/renames/preview`, request));
   }
 
   executeBatchRename(planId: string): Promise<BatchRenameOperationDto> {
     return firstValueFrom(
       this.http.post<BatchRenameOperationDto>(
-        `/api/batch-renames/${encodeURIComponent(planId)}/execute`,
+        `${this.apiBase}/batch-renames/${encodeURIComponent(planId)}/execute`,
         {},
       ),
     );
@@ -227,7 +230,7 @@ export class ReachCommanderApi extends CommanderApiPort {
   undoBatchRename(operationId: string): Promise<BatchRenameOperationDto> {
     return firstValueFrom(
       this.http.post<BatchRenameOperationDto>(
-        `/api/batch-renames/${encodeURIComponent(operationId)}/undo`,
+        `${this.apiBase}/batch-renames/${encodeURIComponent(operationId)}/undo`,
         {},
       ),
     );
@@ -237,14 +240,14 @@ export class ReachCommanderApi extends CommanderApiPort {
     request: ArchiveExtractionPreviewRequestDto,
   ): Promise<ArchiveExtractionPreviewDto> {
     return firstValueFrom(
-      this.http.post<ArchiveExtractionPreviewDto>('/api/archive-extractions/preview', request),
+      this.http.post<ArchiveExtractionPreviewDto>(`${this.apiBase}/archive-extractions/preview`, request),
     );
   }
 
   executeArchiveExtraction(planId: string): Promise<ArchiveExtractionOperationDto> {
     return firstValueFrom(
       this.http.post<ArchiveExtractionOperationDto>(
-        `/api/archive-extractions/${encodeURIComponent(planId)}/execute`,
+        `${this.apiBase}/archive-extractions/${encodeURIComponent(planId)}/execute`,
         null,
       ),
     );
@@ -253,7 +256,7 @@ export class ReachCommanderApi extends CommanderApiPort {
   getArchiveExtraction(operationId: string): Promise<ArchiveExtractionOperationDto> {
     return firstValueFrom(
       this.http.get<ArchiveExtractionOperationDto>(
-        `/api/archive-extractions/${encodeURIComponent(operationId)}`,
+        `${this.apiBase}/archive-extractions/${encodeURIComponent(operationId)}`,
       ),
     );
   }
@@ -261,7 +264,7 @@ export class ReachCommanderApi extends CommanderApiPort {
   cancelArchiveExtraction(operationId: string): Promise<ArchiveExtractionOperationDto> {
     return firstValueFrom(
       this.http.post<ArchiveExtractionOperationDto>(
-        `/api/archive-extractions/${encodeURIComponent(operationId)}/cancel`,
+        `${this.apiBase}/archive-extractions/${encodeURIComponent(operationId)}/cancel`,
         null,
       ),
     );
@@ -269,14 +272,14 @@ export class ReachCommanderApi extends CommanderApiPort {
 
   previewTextEncoding(request: TextEncodingPreviewRequestDto): Promise<TextEncodingPreviewDto> {
     return firstValueFrom(
-      this.http.post<TextEncodingPreviewDto>('/api/text-encodings/preview', request),
+      this.http.post<TextEncodingPreviewDto>(`${this.apiBase}/text-encodings/preview`, request),
     );
   }
 
   executeTextEncoding(planId: string): Promise<TextEncodingOperationDto> {
     return firstValueFrom(
       this.http.post<TextEncodingOperationDto>(
-        `/api/text-encodings/${encodeURIComponent(planId)}/execute`,
+        `${this.apiBase}/text-encodings/${encodeURIComponent(planId)}/execute`,
         null,
       ),
     );
@@ -285,7 +288,7 @@ export class ReachCommanderApi extends CommanderApiPort {
   getTextEncodingOperation(operationId: string): Promise<TextEncodingOperationDto> {
     return firstValueFrom(
       this.http.get<TextEncodingOperationDto>(
-        `/api/text-encodings/operations/${encodeURIComponent(operationId)}`,
+        `${this.apiBase}/text-encodings/operations/${encodeURIComponent(operationId)}`,
       ),
     );
   }
@@ -293,7 +296,7 @@ export class ReachCommanderApi extends CommanderApiPort {
   cancelTextEncodingOperation(operationId: string): Promise<TextEncodingOperationDto> {
     return firstValueFrom(
       this.http.post<TextEncodingOperationDto>(
-        `/api/text-encodings/operations/${encodeURIComponent(operationId)}/cancel`,
+        `${this.apiBase}/text-encodings/operations/${encodeURIComponent(operationId)}/cancel`,
         null,
       ),
     );
@@ -301,22 +304,22 @@ export class ReachCommanderApi extends CommanderApiPort {
 
   previewFileOperation(request: FileOperationPreviewRequestDto): Promise<FileOperationPreviewDto> {
     return firstValueFrom(
-      this.http.post<FileOperationPreviewDto>('/api/file-operations/preview', request),
+      this.http.post<FileOperationPreviewDto>(`${this.apiBase}/file-operations/preview`, request),
     );
   }
 
   submitFileOperation(request: FileOperationSubmissionDto): Promise<FileOperationStatusDto> {
-    return firstValueFrom(this.http.post<FileOperationStatusDto>('/api/file-operations', request));
+    return firstValueFrom(this.http.post<FileOperationStatusDto>(`${this.apiBase}/file-operations`, request));
   }
 
   listFileOperations(): Promise<readonly FileOperationStatusDto[]> {
-    return firstValueFrom(this.http.get<readonly FileOperationStatusDto[]>('/api/file-operations'));
+    return firstValueFrom(this.http.get<readonly FileOperationStatusDto[]>(`${this.apiBase}/file-operations`));
   }
 
   getFileOperation(operationId: string): Promise<FileOperationStatusDto> {
     return firstValueFrom(
       this.http.get<FileOperationStatusDto>(
-        `/api/file-operations/${encodeURIComponent(operationId)}`,
+        `${this.apiBase}/file-operations/${encodeURIComponent(operationId)}`,
       ),
     );
   }
@@ -324,7 +327,7 @@ export class ReachCommanderApi extends CommanderApiPort {
   cancelFileOperation(operationId: string): Promise<FileOperationStatusDto> {
     return firstValueFrom(
       this.http.post<FileOperationStatusDto>(
-        `/api/file-operations/${encodeURIComponent(operationId)}/cancel`,
+        `${this.apiBase}/file-operations/${encodeURIComponent(operationId)}/cancel`,
         null,
       ),
     );
@@ -333,56 +336,56 @@ export class ReachCommanderApi extends CommanderApiPort {
   acknowledgeFileOperation(operationId: string): Promise<void> {
     return firstValueFrom(
       this.http
-        .delete<void>(`/api/file-operations/${encodeURIComponent(operationId)}`)
+        .delete<void>(`${this.apiBase}/file-operations/${encodeURIComponent(operationId)}`)
         .pipe(map(() => undefined)),
     );
   }
 
   createDirectory(request: CreateDirectoryRequestDto): Promise<FileEntryDto> {
-    return firstValueFrom(this.http.post<FileEntryDto>('/api/directories', request));
+    return firstValueFrom(this.http.post<FileEntryDto>(`${this.apiBase}/directories`, request));
   }
 
   previewDelete(request: DeletePreviewRequestDto): Promise<DeletePreviewDto> {
-    return firstValueFrom(this.http.post<DeletePreviewDto>('/api/trash/preview-delete', request));
+    return firstValueFrom(this.http.post<DeletePreviewDto>(`${this.apiBase}/trash/preview-delete`, request));
   }
 
   submitDelete(request: DeleteSubmissionDto): Promise<FileOperationStatusDto> {
-    return firstValueFrom(this.http.post<FileOperationStatusDto>('/api/trash/delete', request));
+    return firstValueFrom(this.http.post<FileOperationStatusDto>(`${this.apiBase}/trash/delete`, request));
   }
 
   listTrash(sourceId?: string): Promise<readonly TrashEntryDto[]> {
     const options =
       sourceId === undefined ? {} : { params: new HttpParams().set('sourceId', sourceId) };
-    return firstValueFrom(this.http.get<readonly TrashEntryDto[]>('/api/trash', options));
+    return firstValueFrom(this.http.get<readonly TrashEntryDto[]>(`${this.apiBase}/trash`, options));
   }
 
   previewRestore(request: RestorePreviewRequestDto): Promise<RestorePreviewDto> {
-    return firstValueFrom(this.http.post<RestorePreviewDto>('/api/trash/preview-restore', request));
+    return firstValueFrom(this.http.post<RestorePreviewDto>(`${this.apiBase}/trash/preview-restore`, request));
   }
 
   submitRestore(request: RestoreSubmissionDto): Promise<FileOperationStatusDto> {
-    return firstValueFrom(this.http.post<FileOperationStatusDto>('/api/trash/restore', request));
+    return firstValueFrom(this.http.post<FileOperationStatusDto>(`${this.apiBase}/trash/restore`, request));
   }
 
   permanentlyDeleteTrash(request: TrashPermanentDeleteRequestDto): Promise<FileOperationStatusDto> {
     return firstValueFrom(
-      this.http.delete<FileOperationStatusDto>('/api/trash/items', { body: request }),
+      this.http.delete<FileOperationStatusDto>(`${this.apiBase}/trash/items`, { body: request }),
     );
   }
 
   emptyTrash(request: EmptyTrashRequestDto): Promise<FileOperationStatusDto> {
     return firstValueFrom(
-      this.http.delete<FileOperationStatusDto>('/api/trash', { body: request }),
+      this.http.delete<FileOperationStatusDto>(`${this.apiBase}/trash`, { body: request }),
     );
   }
 
   createMediaPreview(request: CreateMediaPreviewRequestDto): Promise<MediaPreviewDto> {
-    return firstValueFrom(this.http.post<MediaPreviewDto>('/api/media-previews', request));
+    return firstValueFrom(this.http.post<MediaPreviewDto>(`${this.apiBase}/media-previews`, request));
   }
 
   getMediaPreview(sessionId: string): Promise<MediaPreviewDto> {
     return firstValueFrom(
-      this.http.get<MediaPreviewDto>(`/api/media-previews/${encodeURIComponent(sessionId)}`),
+      this.http.get<MediaPreviewDto>(`${this.apiBase}/media-previews/${encodeURIComponent(sessionId)}`),
     );
   }
 
@@ -394,7 +397,7 @@ export class ReachCommanderApi extends CommanderApiPort {
   ): Promise<MediaPreviewDto> {
     return firstValueFrom(
       this.http.put<MediaPreviewDto>(
-        `/api/media-previews/${encodeURIComponent(sessionId)}/subtitle`,
+        `${this.apiBase}/media-previews/${encodeURIComponent(sessionId)}/subtitle`,
         {
           subtitlePath,
           ...(sourceEncoding === undefined ? {} : { sourceEncoding }),
@@ -405,25 +408,25 @@ export class ReachCommanderApi extends CommanderApiPort {
   }
 
   getSubtitleRepairCapabilities(): Promise<SubtitleRepairCapabilitiesDto> {
-    return firstValueFrom(this.http.get<SubtitleRepairCapabilitiesDto>('/api/media-previews/repair-capabilities'));
+    return firstValueFrom(this.http.get<SubtitleRepairCapabilitiesDto>(`${this.apiBase}/media-previews/repair-capabilities`));
   }
 
   startSubtitleRepair(sessionId: string): Promise<SubtitleRepairStatusDto> {
-    return firstValueFrom(this.http.post<SubtitleRepairStatusDto>(subtitleRepairUrl(sessionId), null));
+    return firstValueFrom(this.http.post<SubtitleRepairStatusDto>(this.subtitleRepairUrl(sessionId), null));
   }
 
   getSubtitleRepair(sessionId: string): Promise<SubtitleRepairStatusDto> {
-    return firstValueFrom(this.http.get<SubtitleRepairStatusDto>(subtitleRepairUrl(sessionId)));
+    return firstValueFrom(this.http.get<SubtitleRepairStatusDto>(this.subtitleRepairUrl(sessionId)));
   }
 
   cancelSubtitleRepair(sessionId: string): Promise<SubtitleRepairStatusDto> {
-    return firstValueFrom(this.http.delete<SubtitleRepairStatusDto>(subtitleRepairUrl(sessionId)));
+    return firstValueFrom(this.http.delete<SubtitleRepairStatusDto>(this.subtitleRepairUrl(sessionId)));
   }
 
   requestMediaPreviewFallback(sessionId: string): Promise<MediaPreviewDto> {
     return firstValueFrom(
       this.http.post<MediaPreviewDto>(
-        `/api/media-previews/${encodeURIComponent(sessionId)}/fallback`,
+        `${this.apiBase}/media-previews/${encodeURIComponent(sessionId)}/fallback`,
         null,
       ),
     );
@@ -436,7 +439,7 @@ export class ReachCommanderApi extends CommanderApiPort {
   ): Promise<SubtitleSavePlanDto> {
     return firstValueFrom(
       this.http.post<SubtitleSavePlanDto>(
-        `/api/media-previews/${encodeURIComponent(sessionId)}/subtitle-save-plans`,
+        `${this.apiBase}/media-previews/${encodeURIComponent(sessionId)}/subtitle-save-plans`,
         { offsetMilliseconds, ...(timeScale === undefined ? {} : { timeScale }) },
       ),
     );
@@ -445,7 +448,7 @@ export class ReachCommanderApi extends CommanderApiPort {
   executeMediaPreviewSubtitleSave(planId: string): Promise<SubtitleSaveResultDto> {
     return firstValueFrom(
       this.http.post<SubtitleSaveResultDto>(
-        `/api/media-previews/subtitle-save-plans/${encodeURIComponent(planId)}/execute`,
+        `${this.apiBase}/media-previews/subtitle-save-plans/${encodeURIComponent(planId)}/execute`,
         null,
       ),
     );
@@ -454,22 +457,21 @@ export class ReachCommanderApi extends CommanderApiPort {
   closeMediaPreview(sessionId: string): Promise<void> {
     return firstValueFrom(
       this.http
-        .delete<void>(`/api/media-previews/${encodeURIComponent(sessionId)}`)
+        .delete<void>(`${this.apiBase}/media-previews/${encodeURIComponent(sessionId)}`)
         .pipe(map(() => undefined)),
     );
   }
 
   mediaPreviewContentUrl(sessionId: string): string {
-    return `/api/media-previews/${encodeURIComponent(sessionId)}/content`;
+    return `${this.apiBase}/media-previews/${encodeURIComponent(sessionId)}/content`;
   }
 
   mediaPreviewHlsUrl(sessionId: string, assetName: string): string {
-    return `/api/media-previews/${encodeURIComponent(sessionId)}/hls/${encodeURIComponent(assetName)}`;
+    return `${this.apiBase}/media-previews/${encodeURIComponent(sessionId)}/hls/${encodeURIComponent(assetName)}`;
   }
-}
-
-function subtitleRepairUrl(sessionId: string): string {
-  return `/api/media-previews/${encodeURIComponent(sessionId)}/repair`;
+  private subtitleRepairUrl(sessionId: string): string {
+    return `${this.apiBase}/media-previews/${encodeURIComponent(sessionId)}/repair`;
+  }
 }
 
 function isUploadTransportEvent(

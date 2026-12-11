@@ -49,6 +49,25 @@ for (const theme of ['default', 'norton', 'windows95']) {
   });
 }
 
+test('keeps compact command labels inside their buttons with a wide system font', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 844 });
+  await page.goto('/');
+  await page.getByTestId('left-panel').locator('tr[data-path="/sample.7z"]').click();
+  await page.evaluate(() => document.documentElement.style.setProperty('--font-ui', 'Verdana, sans-serif', 'important'));
+  const bar = page.getByRole('navigation', { name: 'Function key commands' });
+  for (const theme of ['default', 'norton', 'windows95']) {
+    await selectTheme(page, theme);
+    const labels = await bar.locator('button').evaluateAll((buttons) => buttons.map((button) => {
+      const bounds = button.getBoundingClientRect();
+      const label = button.querySelector('span')!;
+      const text = label.getBoundingClientRect();
+      return { label: label.textContent, buttonWidth: bounds.width, textWidth: text.width,
+        contained: text.left >= bounds.left && text.right <= bounds.right };
+    }));
+    for (const label of labels) expect(label.contained, `${theme}: ${JSON.stringify(label)}`).toBe(true);
+  }
+});
+
 test('allows a native horizontal swipe when the screen is narrower than the command strip', async ({ page, browserName }) => {
   test.skip(browserName !== 'chromium', 'Native swipe injection requires Chromium CDP.');
   await page.setViewportSize({ width: 280, height: 844 });

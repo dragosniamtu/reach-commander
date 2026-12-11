@@ -18,6 +18,6 @@ button:disabled kbd { color: var(--text-4); }
     scrollbar-width: none;
   }
   .command-bar::-webkit-scrollbar { display: none; }
-  button { flex-direction: column; gap: 2px; height: 36px; padding: 2px; font-size: 10px; white-space: nowrap; }
+  button { flex-direction: column; gap: 2px; height: 36px; padding: 2px; font: 600 10px/1 var(--font-mono); white-space: nowrap; }
   kbd { padding: 2px 4px; }
 }

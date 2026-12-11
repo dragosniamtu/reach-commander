@@ -3,11 +3,11 @@
     class="context-chip"
     data-testid="active-panel-context"
     [attr.aria-label]="
-      context().side + ' panel, ' + context().sourceName + ', ' + context().logicalPath
+      positionLabel() + ' panel, ' + context().sourceName + ', ' + context().logicalPath
     "
     [title]="context().sourceName + ' · ' + context().logicalPath"
   >
-    <strong>{{ context().side.toUpperCase() }} · {{ context().sourceName }}</strong>
+    <strong>{{ positionLabel().toUpperCase() }} · {{ context().sourceName }}</strong>
     <code>{{ context().logicalPath }}</code>
   </div>
 

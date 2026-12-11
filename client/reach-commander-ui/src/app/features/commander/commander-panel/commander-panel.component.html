@@ -2,7 +2,7 @@
   #panelRoot
   class="panel"
   [class.active]="active()"
-  [attr.aria-label]="side() + ' file panel'"
+  [attr.aria-label]="positionLabel() + ' file panel'"
   [attr.data-testid]="side() + '-panel'"
   tabindex="0"
   (focusin)="store.activatePanel(side())"
@@ -11,14 +11,6 @@
   <span class="sr-only panel-announcer" aria-live="polite" aria-atomic="true">
     {{ statusAnnouncement() }}
   </span>
-  <header class="panel-heading">
-    <div>
-      <span class="side-label">{{ side() }}</span>
-      <strong>{{ currentSource()?.name ?? 'Source' }}</strong>
-    </div>
-    <span class="mode">{{ isArchive() ? 'Archive · RO' : currentSource()?.isReadOnly ? 'READ ONLY' : 'READ' }}</span>
-  </header>
-
   <app-source-selector
     [sources]="sources()"
     [selectedSourceId]="activeTab()?.location?.sourceId ?? ''"
@@ -62,6 +54,8 @@
         (sortRequested)="store.sortBy(side(), $event)"
         (rowSelected)="selectRow($event)"
         (rowOpened)="openRow($event)"
+        [renameDisabledReason]="renameDisabledReason()"
+        (renameRequested)="requestRename($event)"
         [subtitleDisabledReason]="subtitleContext().error"
         [subtitleReadinessMessage]="subtitleReadinessMessage()"
         (subtitlesRequested)="requestSubtitles($event)"

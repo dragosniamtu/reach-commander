@@ -4,6 +4,7 @@ import {
   ElementRef,
   ViewChild,
   computed,
+  inject,
   input,
   output,
 } from '@angular/core';
@@ -29,6 +30,7 @@ import {
 import { DirectoryTabsComponent } from '../directory-tabs/directory-tabs.component';
 import { PathBarComponent } from '../path-bar/path-bar.component';
 import { FileTableComponent, PointerSelection } from '../file-table/file-table.component';
+import { PanelLabelService } from '../panel-label.service';
 
 export interface MediaPreviewRequest {
   readonly side: PanelSide;
@@ -49,13 +51,16 @@ export interface SubtitleGenerationRequest {
   styleUrl: './commander-panel.component.scss',
 })
 export class CommanderPanelComponent {
+  private readonly panelLabels = inject(PanelLabelService);
   readonly side = input.required<PanelSide>();
+  readonly positionLabel = computed(() => this.panelLabels.label(this.side()));
   readonly panel = input.required<PanelState>();
   readonly sources = input.required<readonly SourceDto[]>();
   readonly active = input.required<boolean>();
   readonly sourceRemovalEnabled = input(false);
   readonly sourceRemovalPending = input(false);
   readonly sourceRemovalRequested = output<SourceRemovalRequest>();
+  readonly renameRequested = output<HTMLElement | null>();
   readonly mediaPreviewRequested = output<MediaPreviewRequest>();
   readonly subtitlesRequested = output<SubtitleGenerationRequest>();
   readonly subtitleReadinessMessage = input<string | null>(null);
@@ -70,6 +75,14 @@ export class CommanderPanelComponent {
     }),
   );
   readonly isArchive = computed(() => this.activeTab()?.location.kind === 'archive');
+  readonly renameDisabledReason = computed(() => {
+    const source = this.currentSource();
+    if (this.isArchive()) return 'Archive entries are read-only.';
+    if (!source) return 'Choose a filesystem folder.';
+    if (!source.isAvailable) return `${source.name} is unavailable.`;
+    if (source.isReadOnly) return `${source.name} is read-only.`;
+    return null;
+  });
   readonly displayPath = computed(() => {
     const tab = this.activeTab();
     return tab
@@ -128,6 +141,16 @@ export class CommanderPanelComponent {
     if (this.subtitleContext().context) {
       this.subtitlesRequested.emit({ side: this.side(), opener: this.openerFor(row.relativePath) });
     }
+  }
+
+  requestRename(row: FileTableRow): void {
+    const rowIndex = buildVisibleRows(this.panel()).findIndex(
+      (candidate) => !candidate.isParent && candidate.relativePath === row.relativePath,
+    );
+    if (row.isParent || rowIndex < 0) return;
+    // The context-menu target may differ from the cursor within a multi-selection.
+    this.store.selectWithPointer(this.side(), rowIndex, 'replace');
+    this.renameRequested.emit(this.openerFor(row.relativePath));
   }
 
   openerFor(relativePath: string): HTMLElement | null {

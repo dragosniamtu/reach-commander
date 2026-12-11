@@ -6,7 +6,7 @@ test('browses a ZIP as a retained read-only archive tab with wildcard search', a
   const { left } = await openCommander(page);
 
   await left.locator('tr[data-path="/nested.zip"]').dblclick();
-  await expect(left.locator('.mode')).toHaveText('Archive · RO');
+  await expect(left.getByRole('textbox', { name: 'Read-only archive path' })).toHaveAttribute('aria-readonly', 'true');
   await expect(left.locator('.path-status')).toHaveText('Downloads:/nested.zip!/');
   await expect(left.getByRole('tab', { name: /nested\.zip/i })).toBeVisible();
 
@@ -94,7 +94,7 @@ test('guides a secondary RAR volume to its primary part', async ({ page }) => {
 test('restores a missing persisted archive tab with a safe return action', async ({ page }) => {
   const { left } = await openCommander(page);
   await left.locator('tr[data-path="/stale.zip"]').dblclick();
-  await expect(left.locator('.mode')).toHaveText('Archive · RO');
+  await expect(left.getByRole('textbox', { name: 'Read-only archive path' })).toHaveAttribute('aria-readonly', 'true');
 
   const downloadsRoot = process.env['REACHCOMMANDER_E2E_DOWNLOADS_ROOT'];
   expect(downloadsRoot).toBeTruthy();
@@ -105,7 +105,7 @@ test('restores a missing persisted archive tab with a safe return action', async
   await expect(left).toContainText('archive');
   await left.getByRole('button', { name: 'Return to parent folder' }).click();
   await expect(left.locator('.path-status')).toHaveText('Downloads:/');
-  await expect(left.locator('.mode')).not.toHaveText('Archive · RO');
+  await expect(left.getByRole('textbox', { name: 'Read-only archive path' })).toHaveCount(0);
 });
 
 async function openCommander(page: Page) {

@@ -37,6 +37,8 @@
           tabindex="-1"
           (click)="select(rowIndex, $event)"
           (dblclick)="open(row, $event)"
+          (pointerdown)="startLongPress($event)"
+          (pointermove)="moveLongPress($event)"
           [cdkContextMenuTriggerFor]="rowMenu"
           [cdkContextMenuTriggerData]="{ row: row }"
           (contextmenu)="selectContextRow(rowIndex, row, $event)"
@@ -78,6 +80,13 @@
 </div>
 <ng-template #rowMenu let-row="row">
   <div cdkMenu class="file-context-menu" aria-label="File actions">
+    @let renameReason = this.renameReason(row);
+    <button type="button" cdkMenuItem data-testid="context-rename"
+      [cdkMenuItemDisabled]="renameReason !== null"
+      [title]="renameReason ?? 'Rename this file or folder'"
+      (cdkMenuItemTriggered)="renameRequested.emit(row)">
+      <span>Rename</span><kbd aria-hidden="true">F4</kbd>
+    </button>
     <button type="button" cdkMenuItem data-testid="context-subtitles"
       [cdkMenuItemDisabled]="subtitleDisabledReason() !== null || row.isParent"
       [title]="row.isParent ? 'Select a video or folder.' : subtitleDisabledReason() ?? subtitleReadinessMessage() ?? 'Generate Subtitles'"

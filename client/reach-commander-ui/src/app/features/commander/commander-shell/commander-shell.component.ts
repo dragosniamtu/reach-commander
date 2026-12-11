@@ -618,7 +618,8 @@ export class CommanderShellComponent implements OnInit {
     this.multiRename.open(context);
   }
 
-  openSingleRename(side: PanelSide = this.store.activePanel()): void {
+  openSingleRename(side: PanelSide = this.store.activePanel(), opener: HTMLElement | null = this.operationOpener()): void {
+    if (side !== this.store.activePanel()) this.store.activatePanel(side);
     const context = this.store.createSingleRenameContext(side);
     const availability = this.fileCommandAvailability().rename;
     if (!context || !availability.enabled) {
@@ -628,7 +629,7 @@ export class CommanderShellComponent implements OnInit {
 
     this.menuOpen.set(false);
     this.commandStatus.set(null);
-    this.singleRenameOpener.set(this.operationOpener());
+    this.singleRenameOpener.set(opener);
     this.singleRename.open(context);
   }
 

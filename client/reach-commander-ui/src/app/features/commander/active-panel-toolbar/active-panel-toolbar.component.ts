@@ -3,12 +3,15 @@ import {
   Component,
   ElementRef,
   ViewChild,
+  computed,
+  inject,
   input,
   output,
   signal,
 } from '@angular/core';
 import { PanelSide } from '../../../core/state/commander.models';
 import { ApplicationMenuComponent } from '../application-menu/application-menu.component';
+import { PanelLabelService } from '../panel-label.service';
 
 export interface ActivePanelToolbarContext {
   readonly side: PanelSide;
@@ -32,8 +35,10 @@ export interface ActivePanelToolbarContext {
   styleUrl: './active-panel-toolbar.component.scss',
 })
 export class ActivePanelToolbarComponent {
+  private readonly panelLabels = inject(PanelLabelService);
   readonly subtitlesExpanded = signal(false);
   readonly context = input.required<ActivePanelToolbarContext>();
+  readonly positionLabel = computed(() => this.panelLabels.label(this.context().side));
   readonly filter = input.required<string>();
   readonly sourceManagementSupported = input(false);
   readonly sourceManagementPending = input(false);

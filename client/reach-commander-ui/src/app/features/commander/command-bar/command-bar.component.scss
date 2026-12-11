@@ -1,4 +1,4 @@
-:host { display: block; }
+:host { display: block; min-width: 0; max-width: 100%; }
 .command-bar { display: grid; grid-template-columns: repeat(7, minmax(76px, 1fr)); gap: 1px; padding: 1px; border-top: 1px solid var(--line-strong); background: var(--line); }
 button { display: flex; align-items: center; justify-content: center; gap: 7px; min-width: 0; height: 39px; border: 0; color: var(--text-2); background: var(--surface-2); font: 600 11px/1 var(--font-ui); cursor: pointer; }
 button:hover:not(:disabled) { color: var(--text-1); background: var(--surface-4); }
@@ -7,6 +7,17 @@ kbd { padding: 3px 5px; border: 1px solid var(--line-strong); border-radius: 3px
 button:disabled kbd { color: var(--text-4); }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); }
 @media (max-width: 720px) {
-  .command-bar { overflow-x: auto; grid-template-columns: repeat(7, minmax(84px, 1fr)); }
-  button { height: 36px; }
+  .command-bar {
+    min-width: 0;
+    // Fit F3-F9 on a 320px phone while retaining native scrolling below that width.
+    grid-template-columns: repeat(7, minmax(42px, 1fr));
+    overflow-x: auto;
+    overflow-y: hidden;
+    touch-action: pan-x pinch-zoom;
+    overscroll-behavior-x: contain;
+    scrollbar-width: none;
+  }
+  .command-bar::-webkit-scrollbar { display: none; }
+  button { flex-direction: column; gap: 2px; height: 36px; padding: 2px; font: 600 10px/1 var(--font-mono); white-space: nowrap; }
+  kbd { padding: 2px 4px; }
 }

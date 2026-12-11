@@ -39,7 +39,6 @@ describe('CommanderPanelComponent archive locations', () => {
     fixture.componentRef.setInput('panel', state);
     fixture.detectChanges();
 
-    expect(fixture.nativeElement.textContent).toContain('Archive · RO');
     expect(fixture.nativeElement.textContent).toContain(
       'Downloads:/backups/photos.7z!/Family/2025',
     );

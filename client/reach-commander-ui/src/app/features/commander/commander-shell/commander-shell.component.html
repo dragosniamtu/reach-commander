@@ -233,6 +233,7 @@
       (sourceRemovalRequested)="openSourceRemoval($event)"
       (mediaPreviewRequested)="openMediaPreview($event)"
       (subtitlesRequested)="openPanelSubtitles($event)"
+      (renameRequested)="openSingleRename('left', $event)"
       [subtitleReadinessMessage]="subtitles.readinessMessage()"
     />
     <div class="divider" aria-hidden="true"><span></span></div>
@@ -247,6 +248,7 @@
       (sourceRemovalRequested)="openSourceRemoval($event)"
       (mediaPreviewRequested)="openMediaPreview($event)"
       (subtitlesRequested)="openPanelSubtitles($event)"
+      (renameRequested)="openSingleRename('right', $event)"
       [subtitleReadinessMessage]="subtitles.readinessMessage()"
     />
   </section>

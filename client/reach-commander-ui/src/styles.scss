@@ -154,7 +154,6 @@ button:focus-visible, input:focus-visible, select:focus-visible, [tabindex]:focu
   .tab-shell,
   .path-display,
   .path-input,
-  .mode,
   .panel,
   .loading,
   .command-menu,
@@ -179,7 +178,6 @@ button:focus-visible, input:focus-visible, select:focus-visible, [tabindex]:focu
 
 :root[data-theme='norton'] :is(
   .topbar,
-  .panel-heading,
   .global-status,
   .command-bar,
   .auth-brand,
@@ -314,7 +312,6 @@ button:focus-visible, input:focus-visible, select:focus-visible, [tabindex]:focu
   .tab-shell,
   .path-display,
   .path-input,
-  .mode,
   .panel,
   .loading,
   .command-menu,
@@ -351,7 +348,6 @@ button:focus-visible, input:focus-visible, select:focus-visible, [tabindex]:focu
   .context-chip,
   .source-button,
   .tab-shell,
-  .mode,
   .loading,
   .command-menu,
   .account-menu,
@@ -408,7 +404,6 @@ button:focus-visible, input:focus-visible, select:focus-visible, [tabindex]:focu
 
 :root[data-theme='windows95'] :is(
   .topbar,
-  .panel-heading,
   .auth-brand,
   .workspace-header,
   .theme-dialog-titlebar,
@@ -423,7 +418,6 @@ button:focus-visible, input:focus-visible, select:focus-visible, [tabindex]:focu
 
 :root[data-theme='windows95'] :is(
   .topbar,
-  .panel-heading,
   .auth-brand,
   .workspace-header,
   .theme-dialog-titlebar,
@@ -436,7 +430,6 @@ button:focus-visible, input:focus-visible, select:focus-visible, [tabindex]:focu
 
 :root[data-theme='windows95'] :is(
   .topbar,
-  .panel-heading,
   .auth-brand,
   .workspace-header,
   .theme-dialog-titlebar,
@@ -448,7 +441,6 @@ button:focus-visible, input:focus-visible, select:focus-visible, [tabindex]:focu
   button *,
   .context-chip,
   .context-chip *,
-  .mode,
   .version-badge,
   .task-indicator,
   .task-indicator *,

@@ -1,6 +1,6 @@
-import { DatePipe } from '@angular/common';
+import { DatePipe, DOCUMENT } from '@angular/common';
 import { CdkMenuModule } from '@angular/cdk/menu';
-import { ChangeDetectionStrategy, Component, computed, input, output } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, computed, inject, input, output } from '@angular/core';
 import { PanelState } from '../../../core/state/commander.models';
 import { FileSizePipe } from '../../../shared/pipes/file-size.pipe';
 import {
@@ -22,10 +22,15 @@ export interface PointerSelection {
   styleUrl: './file-table.component.scss',
 })
 export class FileTableComponent {
+  private readonly document = inject(DOCUMENT);
+  private pendingHold: { pointerId: number; x: number; y: number; timer: ReturnType<typeof setTimeout> } | null = null;
+  private suppressReleaseClick = false;
   readonly panel = input.required<PanelState>();
   readonly sortRequested = output<PanelState['sortColumn']>();
   readonly rowSelected = output<PointerSelection>();
   readonly rowOpened = output<FileTableRow>();
+  readonly renameDisabledReason = input<string | null>('Rename is unavailable.');
+  readonly renameRequested = output<FileTableRow>();
   readonly subtitleDisabledReason = input<string | null>('Select videos or focus one video or folder.');
   readonly subtitleReadinessMessage = input<string | null>(null);
   readonly subtitlesRequested = output<FileTableRow>();
@@ -37,6 +42,65 @@ export class FileTableComponent {
     { value: 'modifiedAt', label: 'Modified' },
     { value: 'attributes', label: 'Attributes' },
   ] as const;
+
+  constructor() {
+    // Cancel a hold when another finger touches, the pointer ends, or any ancestor scrolls.
+    const resetTouch = () => {
+      this.suppressReleaseClick = false;
+      this.cancelLongPress();
+    };
+    const cancelHold = () => this.cancelLongPress();
+    const suppressClick = (event: MouseEvent) => {
+      if (this.suppressReleaseClick && event.detail > 0) {
+        // Capture before the overlay's outside-click listener sees the finger lifting.
+        this.suppressReleaseClick = false;
+        event.preventDefault();
+        event.stopImmediatePropagation();
+      }
+    };
+    this.document.addEventListener('pointerdown', resetTouch, true);
+    this.document.addEventListener('pointerup', cancelHold, true);
+    this.document.addEventListener('pointercancel', cancelHold, true);
+    this.document.addEventListener('scroll', cancelHold, true);
+    this.document.addEventListener('click', suppressClick, true);
+    inject(DestroyRef).onDestroy(() => {
+      this.cancelLongPress();
+      this.document.removeEventListener('pointerdown', resetTouch, true);
+      this.document.removeEventListener('pointerup', cancelHold, true);
+      this.document.removeEventListener('pointercancel', cancelHold, true);
+      this.document.removeEventListener('scroll', cancelHold, true);
+      this.document.removeEventListener('click', suppressClick, true);
+    });
+  }
+
+  startLongPress(event: PointerEvent): void {
+    if (event.pointerType !== 'touch' || !event.isPrimary) return;
+    const element = event.currentTarget as HTMLElement;
+    const { pointerId, clientX: x, clientY: y } = event;
+    this.cancelLongPress();
+    this.pendingHold = { pointerId, x, y, timer: setTimeout(() => {
+      this.pendingHold = null;
+      if (!element.isConnected) return;
+      this.suppressReleaseClick = true;
+      // Reuse the right-click path, including menu positioning and row selection.
+      element.dispatchEvent(new MouseEvent('contextmenu', {
+        bubbles: true, cancelable: true, button: 2, clientX: x, clientY: y,
+      }));
+    }, 550) };
+  }
+
+  moveLongPress(event: PointerEvent): void {
+    const hold = this.pendingHold;
+    if (hold && event.pointerId === hold.pointerId &&
+      Math.hypot(event.clientX - hold.x, event.clientY - hold.y) > 10) {
+      this.cancelLongPress();
+    }
+  }
+
+  private cancelLongPress(): void {
+    if (this.pendingHold) clearTimeout(this.pendingHold.timer);
+    this.pendingHold = null;
+  }
 
   changeSort(value: string): void {
     const column = this.sortColumns.find((candidate) => candidate.value === value);
@@ -56,8 +120,22 @@ export class FileTableComponent {
   }
 
   selectContextRow(rowIndex: number, row: FileTableRow, event: MouseEvent): void {
+    // Some touch browsers emit their own contextmenu before our hold timer fires.
+    if (this.pendingHold) {
+      this.suppressReleaseClick = true;
+      this.cancelLongPress();
+    }
     (event.currentTarget as HTMLElement | null)?.focus();
     if (!this.isSelected(row)) this.rowSelected.emit({ rowIndex, mode: 'replace' });
+  }
+
+  renameReason(row: FileTableRow): string | null {
+    if (row.isParent) return 'The parent folder cannot be renamed.';
+    if (this.renameDisabledReason()) return this.renameDisabledReason();
+    if (row.isSymbolicLink) return 'Symbolic links cannot be renamed.';
+    if (row.isReadOnly) return 'This item is read-only.';
+    if (row.type !== 'file' && row.type !== 'directory') return 'This item type cannot be renamed.';
+    return null;
   }
 
   open(row: FileTableRow, event: MouseEvent): void {

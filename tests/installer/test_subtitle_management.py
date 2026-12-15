@@ -127,6 +127,7 @@ class SubtitleManagementTests(unittest.TestCase):
         download = next(call for call in self.calls if 'run' in call)
         self.assertIn(WORKER, download)
         self.assertIn('--romanian', download)
+        self.assertNotIn('--medium', download)
         self.assertIn(f'{self.request.uid}:{self.request.gid}', download)
         self.assertIn('--read-only', download)
         self.assertNotIn('/sources/media', ' '.join(download))
@@ -134,26 +135,46 @@ class SubtitleManagementTests(unittest.TestCase):
         self.assertNotIn('/subtitle-work', ' '.join(download))
         self.assertTrue(any('restart' in call and 'subtitle-worker' in call for call in self.calls))
 
-    def write_ready_status(self):
+    def test_optional_medium_download_and_storage_are_supported(self):
+        self.manager.toggle(True)
+        self.write_ready_status(mediumAvailable=True)
+        self.manager.download_models(medium=True)
+        download = next(call for call in self.calls if 'run' in call)
+        self.assertIn('--medium', download)
+        self.assertTrue(self.manager.storage_entry_allowed('subtitles/models/whisper-medium/model.bin', False))
+        self.assertFalse(self.manager.storage_entry_allowed('subtitles/models/whisper-medium/other.bin', False))
+
+    def test_interrupted_medium_download_only_accepts_known_hub_temp_files(self):
+        prefix = 'subtitles/models/whisper-medium/.cache/huggingface/download/'
+        suffix = '.' + 'a' * 64 + '.incomplete'
+        self.assertTrue(self.manager.storage_entry_allowed(prefix + 'mBG94Lz8EYH5gU8b5axgj2RF9Tk=' + suffix, False))
+        self.assertFalse(self.manager.storage_entry_allowed(prefix + 'xBG94Lz8EYH5gU8b5axgj2RF9Tk=' + suffix, False))
+        self.assertFalse(self.manager.storage_entry_allowed(prefix + 'mBG94Lz8EYH5gU8b5axgj2RF9Tk=.bad.incomplete', False))
+
+    def write_ready_status(self, **extra):
         (self.root / 'subtitles/mailbox/status.json').write_text(json.dumps({
             'version': 1, 'updatedAt': datetime.now(timezone.utc).isoformat(),
-            'englishAvailable': True, 'romanianAvailable': True}))
+            'englishAvailable': True, 'romanianAvailable': True, **extra}))
         if os.name == 'posix' and os.geteuid() == 0:
             os.chown(self.root / 'subtitles/mailbox/status.json', self.request.uid, self.request.gid)
 
     def test_readiness_rejects_stale_or_inconsistent_mailbox_status(self):
         self.manager.prepare_storage()
         self.write_ready_status()
-        self.assertEqual((True, True), self.manager.readiness())
+        self.assertEqual((True, True, False), self.manager.readiness())
         path = self.root / 'subtitles/mailbox/status.json'
         value = json.loads(path.read_text())
         value['updatedAt'] = '2001-01-01T00:00:00Z'
         path.write_text(json.dumps(value))
-        self.assertEqual((False, False), self.manager.readiness())
+        self.assertEqual((False, False, False), self.manager.readiness())
         value['updatedAt'] = datetime.now(timezone.utc).isoformat()
+        value['mediumAvailable'] = 'true'
+        path.write_text(json.dumps(value))
+        self.assertEqual((False, False, False), self.manager.readiness())
+        del value['mediumAvailable']
         value['englishAvailable'] = False
         path.write_text(json.dumps(value))
-        self.assertEqual((False, False), self.manager.readiness())
+        self.assertEqual((False, False, False), self.manager.readiness())
 
     @unittest.skipUnless(hasattr(os, 'O_NONBLOCK'), 'POSIX nonblocking open required')
     def test_readiness_opens_nonblocking_before_rejecting_nonregular_status(self):
@@ -164,7 +185,7 @@ class SubtitleManagementTests(unittest.TestCase):
             self.assertTrue(flags & os.O_NONBLOCK, 'runtime-owned FIFO must never block a root command')
             return original(path, flags, *args, **kwargs)
         with mock.patch.object(self.module.os, 'open', side_effect=checked_open):
-            self.assertEqual((True, True), self.manager.readiness())
+            self.assertEqual((True, True, False), self.manager.readiness())
 
     def test_storage_validation_tolerates_removed_atomic_heartbeat_temporary(self):
         self.manager.prepare_storage()

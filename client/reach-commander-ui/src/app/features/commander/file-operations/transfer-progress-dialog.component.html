@@ -53,7 +53,7 @@
         <div>
           @if (!terminal()) { <button type="button" (click)="background()">Background</button> }
           @if (cancellable()) { <button type="button" class="danger" (click)="cancel()">Cancel {{ kindLabel(task.kind).toLowerCase() }}</button> }
-          @if (terminal()) { <button type="button" class="primary" (click)="close()">Close</button> }
+          @if (terminal()) { <button type="button" class="primary" appDialogFocus (click)="close()">OK</button> }
         </div>
       </footer>
     }

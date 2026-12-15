@@ -66,7 +66,9 @@ public sealed class SubtitleJobsApiTests
         var response = await client.GetAsync("/api/subtitle-jobs/capabilities");
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var value = await response.Content.ReadFromJsonAsync<JsonElement>();
-        Assert.Equal(6, value.EnumerateObject().Count());
+        Assert.Equal(8, value.EnumerateObject().Count());
+        Assert.False(value.GetProperty("smallAvailable").GetBoolean());
+        Assert.False(value.GetProperty("mediumAvailable").GetBoolean());
         Assert.False(value.GetProperty("enabled").GetBoolean());
         Assert.False(value.GetProperty("workerAvailable").GetBoolean());
         Assert.False(value.GetProperty("englishAvailable").GetBoolean());
@@ -131,6 +133,7 @@ public sealed class SubtitleJobsApiTests
         });
         Assert.Equal(HttpStatusCode.Accepted, response.StatusCode);
         var status = await response.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("small", status.GetProperty("transcriptionModel").GetString());
         var id = status.GetProperty("jobId").GetGuid();
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
         do
@@ -169,11 +172,32 @@ public sealed class SubtitleJobsApiTests
         Assert.DoesNotContain(factory.WorkspaceRoot, await response.Content.ReadAsStringAsync());
     }
 
-    [Fact]
-    public async Task Submit_batch_returns_pending_files_and_generates_only_the_selected_videos()
+    [Theory]
+    [InlineData("medium", "subtitle_models_missing")]
+    [InlineData("large", "subtitle_model_invalid")]
+    [InlineData("../small", "subtitle_model_invalid")]
+    public async Task Unavailable_or_invalid_model_is_rejected_before_enqueue(string transcriptionModel, string code)
     {
         await using var factory = new ReachCommanderApiFactory();
-        WriteStatus(factory, true, false);
+        WriteStatus(factory, true, true);
+        await using var configured = ConfigureBatchHost(factory, new TestEngine());
+        using var client = configured.CreateClient();
+        var response = await client.PostAsJsonAsync("/api/subtitle-jobs", new
+        {
+            sourceId = "media", path = "/Movies/Gladiator II.mkv", transcriptionModel,
+        });
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+        Assert.Equal(code, (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("code").GetString());
+        Assert.Empty((await client.GetFromJsonAsync<JsonElement>("/api/subtitle-jobs")).EnumerateArray());
+    }
+
+    [Theory]
+    [InlineData("small")]
+    [InlineData("medium")]
+    public async Task Submit_batch_returns_pending_files_and_generates_only_the_selected_videos(string transcriptionModel)
+    {
+        await using var factory = new ReachCommanderApiFactory();
+        WriteStatus(factory, true, false, medium: true);
         var movies = Path.Combine(factory.MediaRoot, "Movies");
         File.WriteAllText(Path.Combine(movies, "Selected.mp4"), "test video");
         File.WriteAllText(Path.Combine(movies, "Unselected.mp4"), "test video");
@@ -182,7 +206,7 @@ public sealed class SubtitleJobsApiTests
         using var client = configured.CreateClient();
         string[] paths = ["/Movies/Selected.mp4", "/Movies/Gladiator II.mkv"];
 
-        var response = await client.PostAsJsonAsync("/api/subtitle-jobs", new { sourceId = "media", path = paths[0], paths });
+        var response = await client.PostAsJsonAsync("/api/subtitle-jobs", new { sourceId = "media", path = paths[0], paths, transcriptionModel });
 
         Assert.Equal(HttpStatusCode.Accepted, response.StatusCode);
         var status = await response.Content.ReadFromJsonAsync<JsonElement>();
@@ -198,6 +222,8 @@ public sealed class SubtitleJobsApiTests
         } while (status.GetProperty("phase").GetString() is "queued" or "discovering" or "running" or "cancelling");
         Assert.Equal("completed", status.GetProperty("phase").GetString());
         Assert.Equal(2, engine.Calls);
+        Assert.Equal(transcriptionModel, status.GetProperty("transcriptionModel").GetString());
+        Assert.Equal(new[] { transcriptionModel, transcriptionModel }, engine.Models);
         Assert.True(File.Exists(Path.Combine(movies, "Selected.srt")));
         Assert.True(File.Exists(Path.Combine(movies, "Gladiator II.srt")));
         Assert.False(File.Exists(Path.Combine(movies, "Unselected.srt")));
@@ -251,23 +277,27 @@ public sealed class SubtitleJobsApiTests
             services.AddSingleton<ISubtitleEngine>(engine);
         }));
 
-    private static void WriteStatus(ReachCommanderApiFactory factory, bool english, bool romanian)
+    private static void WriteStatus(ReachCommanderApiFactory factory, bool english, bool romanian, bool medium = false)
     {
         var shared = Path.Combine(factory.WorkspaceRoot, "worker");
         Directory.CreateDirectory(shared);
-        File.WriteAllText(Path.Combine(shared, "status.json"), JsonSerializer.Serialize(new
+        var status = new Dictionary<string, object>
         {
-            version = 1, updatedAt = DateTimeOffset.UtcNow, englishAvailable = english, romanianAvailable = romanian,
-        }));
+            ["version"] = 1, ["updatedAt"] = DateTimeOffset.UtcNow, ["englishAvailable"] = english, ["romanianAvailable"] = romanian,
+        };
+        if (medium) status["mediumAvailable"] = true;
+        File.WriteAllText(Path.Combine(shared, "status.json"), JsonSerializer.Serialize(status));
     }
 
     private sealed class TestEngine : ISubtitleEngine
     {
-        public int Calls { get; private set; }
+        public List<string> Models { get; } = [];
+        public int Calls => Models.Count;
         public Task CancelAbandonedAsync(CancellationToken token) => Task.CompletedTask;
-        public Task<SubtitleEngineResult> GenerateAsync(SubtitleVideo video, bool romanian, Func<SubtitleEngineProgress, Task> progress, CancellationToken token)
+        public Task<SubtitleEngineResult> GenerateAsync(SubtitleVideo video, bool romanian, string transcriptionModel,
+            Func<SubtitleEngineProgress, Task> progress, CancellationToken token)
         {
-            Calls++;
+            Models.Add(transcriptionModel);
             return Task.FromResult(new SubtitleEngineResult("1\n00:00:00,000 --> 00:00:01,000\nHello.\n",
                 romanian ? "1\n00:00:00,000 --> 00:00:01,000\nSalut.\n" : null));
         }

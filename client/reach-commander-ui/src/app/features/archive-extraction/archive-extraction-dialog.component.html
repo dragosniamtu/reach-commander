@@ -49,7 +49,7 @@
             <h3>Extraction is blocked</h3>
             <ul>
               @for (issue of issues(); track issue.code + $index) {
-                <li #firstIssue [attr.tabindex]="$first ? -1 : null"><strong>{{ issue.message }}</strong>@if (issue.logicalPaths.length) { <small>{{ issue.logicalPaths.join(', ') }}</small> }</li>
+                <li [appDialogFocus]="$first && !preview.canExecute" [attr.tabindex]="$first ? -1 : null"><strong>{{ issue.message }}</strong>@if (issue.logicalPaths.length) { <small>{{ issue.logicalPaths.join(', ') }}</small> }</li>
               }
             </ul>
           </section>
@@ -92,19 +92,19 @@
       <span aria-live="polite">{{ statusLabel() }}</span>
       <div>
         @if (store.state().phase === 'review') {
-          <button type="button" autofocus (click)="requestClose()">Cancel</button>
+          <button type="button" (click)="requestClose()">Cancel</button>
           @if (store.state().error && !store.canExecute()) {
-            <button type="button" class="primary" (click)="reviewAgain()">Review again</button>
+            <button type="button" class="primary" appDialogFocus (click)="reviewAgain()">Review again</button>
           } @else {
-            <button type="button" class="primary" [disabled]="!store.canExecute()" (click)="start()">Extract</button>
+            <button type="button" class="primary" [appDialogFocus]="store.canExecute()" [disabled]="!store.canExecute()" (click)="start()">Extract</button>
           }
         } @else if (store.canCancel()) {
           <button type="button" (click)="cancel()">Cancel extraction</button>
-        } @else if (store.state().phase === 'failed' || store.state().phase === 'recoveryRequired') {
-          <button type="button" (click)="reviewAgain()">Review again</button>
-          <button type="button" (click)="requestClose()">Close</button>
         } @else if (terminal()) {
-          <button type="button" autofocus (click)="requestClose()">Close</button>
+          @if (store.state().phase === 'failed' || store.state().phase === 'recoveryRequired') {
+            <button type="button" (click)="reviewAgain()">Review again</button>
+          }
+          <button type="button" class="primary" appDialogFocus (click)="requestClose()">OK</button>
         }
       </div>
     </footer>

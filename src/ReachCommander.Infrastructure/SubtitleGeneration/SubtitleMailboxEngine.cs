@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Microsoft.Extensions.Options;
 using ReachCommander.Application.SubtitleGeneration;
 using ReachCommander.Infrastructure.FileOperations.Persistence;
@@ -15,17 +16,19 @@ internal sealed class SubtitleMailboxEngine(IOptions<SubtitleGenerationOptions> 
     private string Requests => Path.Combine(_root, "requests");
     private string Results => Path.Combine(_root, "results");
 
-    public async Task<SubtitleEngineResult> GenerateAsync(SubtitleVideo video, bool romanian,
+    public async Task<SubtitleEngineResult> GenerateAsync(SubtitleVideo video, bool romanian, string transcriptionModel,
         Func<SubtitleEngineProgress, Task> progress, CancellationToken cancellationToken)
     {
-        await _readiness.RequireAvailableAsync(romanian, cancellationToken);
+        await _readiness.RequireAvailableAsync(romanian, transcriptionModel, cancellationToken);
         EnsureDirectories();
         await CancelAbandonedAsync(cancellationToken);
         if (Directory.EnumerateFiles(Requests, "*.json").Take(options.Value.MaximumQueuedJobs).Count() >= options.Value.MaximumQueuedJobs)
             throw new SubtitleGenerationException("subtitle_worker_unavailable", "The worker has not acknowledged earlier requests. Start or repair the local worker before retrying.");
         var id = Guid.NewGuid().ToString("N");
         var requestPath = Path.Combine(Requests, id + ".json");
-        await AtomicJsonFile.WriteAsync(requestPath, new WorkerRequest(1, id, video.PhysicalPath, romanian), cancellationToken);
+        // Keep the original request shape for Small so an older worker can still serve it.
+        await AtomicJsonFile.WriteAsync(requestPath, new WorkerRequest(1, id, video.PhysicalPath, romanian,
+            transcriptionModel == "small" ? null : transcriptionModel), cancellationToken);
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeout.CancelAfter(options.Value.WorkerTimeout);
         var terminal = false;
@@ -200,7 +203,8 @@ internal sealed class SubtitleMailboxEngine(IOptions<SubtitleGenerationOptions> 
         _ => new("subtitle_transcription_failed", "The local worker could not generate subtitles for this video. Existing subtitles were not changed."),
     };
 
-    private sealed record WorkerRequest(int Version, string Id, string VideoPath, bool Romanian);
+    private sealed record WorkerRequest(int Version, string Id, string VideoPath, bool Romanian,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? TranscriptionModel);
     private sealed record WorkerResult(int Version, string Id, string State, string? Stage, int Percent,
         string? EnglishSrt, string? RomanianSrt, string? ErrorCode);
 }

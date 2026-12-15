@@ -30,8 +30,9 @@ internal sealed class SubtitleInstaller(
     private readonly string _transactions = Path.Combine(paths.RootPath, "subtitle-generation", "transactions");
     private readonly string _receipts = Path.Combine(paths.RootPath, "subtitle-generation", "receipts");
 
-    public async Task<bool> IsAlreadyGeneratedAsync(SubtitleVideo video, bool english, bool romanian, CancellationToken cancellationToken)
+    public async Task<bool> IsAlreadyGeneratedAsync(SubtitleVideo video, SubtitleOutputSettings settings, CancellationToken cancellationToken)
     {
+        var (english, romanian, model) = settings;
         try
         {
             await using var lease = await mutationLock.AcquireAsync(video.SourceId, video.DirectoryLogicalPath, cancellationToken);
@@ -42,7 +43,7 @@ internal sealed class SubtitleInstaller(
             if (!Exists(path)) return false;
             var receipt = await ReadAsync<Receipt>(path, cancellationToken);
             if (receipt.Version != 1 || receipt.Video != video || receipt.Outputs is null || receipt.Outputs.Any(o => o is null) ||
-                receipt.English != english || receipt.Romanian != romanian ||
+                receipt.English != english || receipt.Romanian != romanian || receipt.TranscriptionModel != model ||
                 !PathsEqual(receipt.SourceRoot, resolved.Source.RootPath)) return false;
             var names = SubtitleNaming.OutputNames(Path.GetFileName(video.PhysicalPath), english, romanian);
             if (receipt.Outputs.Length != names.Length || !receipt.Outputs.Select(o => o.Name).SequenceEqual(names)) return false;
@@ -54,8 +55,9 @@ internal sealed class SubtitleInstaller(
         catch (Exception exception) when (IsRecoverable(exception)) { return false; }
     }
 
-    public async Task InstallAsync(SubtitleVideo video, bool english, bool romanian, SubtitleEngineResult result, CancellationToken cancellationToken)
+    public async Task InstallAsync(SubtitleVideo video, SubtitleOutputSettings settings, SubtitleEngineResult result, CancellationToken cancellationToken)
     {
+        var (english, romanian, model) = settings;
         // Validate every language before any sidecar or journal mutation.
         var names = SubtitleNaming.OutputNames(Path.GetFileName(video.PhysicalPath), english, romanian);
         var englishDocument = ValidateSrt(result.EnglishSrt);
@@ -102,7 +104,7 @@ internal sealed class SubtitleInstaller(
         var outputs = names.Select((name, index) => new Output(name,
             $".reachcommander-generated-subtitle-{id:N}-{index}.partial", Hash(contents[index]))).ToArray();
         var journal = new Transaction(1, id, video, Path.GetFullPath(resolved.Source.RootPath), english, romanian,
-            "prepared", originals.ToArray(), outputs);
+            "prepared", originals.ToArray(), outputs, model);
         var journalPath = TransactionPath(journal);
         EnsureFreeSpace(directory, contents.Sum(c => (long)c.Length));
         await SaveAsync(journalPath, journal, cancellationToken);
@@ -281,7 +283,8 @@ internal sealed class SubtitleInstaller(
             RequireHash(Child(transaction.Video, output.Name), output.Hash);
         }
         await SaveAsync(ReceiptPath(transaction.Video), new Receipt(1, transaction.Video, transaction.SourceRoot,
-            transaction.English, transaction.Romanian, transaction.Outputs.Select(o => new InstalledOutput(o.Name, o.Hash)).ToArray()), cancellationToken);
+            transaction.English, transaction.Romanian, transaction.Outputs.Select(o => new InstalledOutput(o.Name, o.Hash)).ToArray(),
+            transaction.TranscriptionModel), cancellationToken);
         DeleteJournal(journalPath);
     }
 
@@ -457,6 +460,7 @@ internal sealed class SubtitleInstaller(
             string.IsNullOrWhiteSpace(transaction.SourceRoot) || transaction.Originals is null || transaction.Outputs is null ||
             transaction.Originals.Any(o => o is null) || transaction.Outputs.Any(o => o is null) ||
             transaction.State is not ("prepared" or "publishing" or "committed") ||
+            transaction.TranscriptionModel is not ("small" or "medium") ||
             !PathsEqual(path, TransactionPath(transaction)) || transaction.Originals.Length > 10_000 ||
             !transaction.Outputs.Select(o => o.Name).SequenceEqual(SubtitleNaming.OutputNames(
                 Path.GetFileName(transaction.Video.PhysicalPath), transaction.English, transaction.Romanian))) throw RecoveryRequired();
@@ -482,7 +486,8 @@ internal sealed class SubtitleInstaller(
     private sealed record Original(string Name, string Backup, string Hash);
     private sealed record Output(string Name, string Stage, string Hash, string? PartialHash = null);
     private sealed record Transaction(int Version, Guid Id, SubtitleVideo Video, string SourceRoot, bool English, bool Romanian,
-        string State, Original[] Originals, Output[] Outputs);
+        string State, Original[] Originals, Output[] Outputs, string TranscriptionModel = "small");
     private sealed record InstalledOutput(string Name, string Hash);
-    private sealed record Receipt(int Version, SubtitleVideo Video, string SourceRoot, bool English, bool Romanian, InstalledOutput[] Outputs);
+    private sealed record Receipt(int Version, SubtitleVideo Video, string SourceRoot, bool English, bool Romanian,
+        InstalledOutput[] Outputs, string TranscriptionModel = "small");
 }

@@ -123,7 +123,7 @@ export class CommanderPanelComponent {
     this.store.selectWithPointer(this.side(), selection.rowIndex, selection.mode);
   }
 
-  async openRow(row: FileTableRow): Promise<void> {
+  openRow(row: FileTableRow): void {
     const context = this.store.createMediaPreviewContext(this.side(), row);
     if (context) {
       this.mediaPreviewRequested.emit({
@@ -133,8 +133,9 @@ export class CommanderPanelComponent {
       });
       return;
     }
-    await this.store.openEntry(this.side(), row);
+    // Focus before navigation so a late directory response cannot steal focus from a dialog.
     this.focusPanel();
+    void this.store.openEntry(this.side(), row);
   }
 
   requestSubtitles(row: FileTableRow): void {

@@ -46,7 +46,8 @@ describe('TransferProgressDialogComponent', () => {
 
     expect(fixture.nativeElement.querySelector('progress')).toBeNull();
     expect(fixture.nativeElement.querySelector('[role="progressbar"]')).not.toBeNull();
-    button('Close').click();
+    expect(document.activeElement).toBe(button('OK'));
+    button('OK').click();
     expect(store.acknowledge).toHaveBeenCalledWith('operation-id');
   });
 

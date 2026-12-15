@@ -97,6 +97,30 @@ for (const scenario of [
   });
 }
 
+test("keeps Small usable and rechecks Medium setup on a phone", async ({ page }) => {
+  const subtitles = await routeSubtitles(page);
+  await openMovie(page);
+  await openSubtitlesMenu(page);
+  await page.getByTestId("toolbar-subtitles").click();
+  await page.setViewportSize({ width: 390, height: 844 });
+  const dialog = page.getByRole("dialog", { name: "Generate Subtitles" });
+  const picker = dialog.getByLabel("Transcription model");
+  const generate = dialog.getByTestId("subtitle-generate");
+  await expect(picker).toHaveValue("small");
+  await expect(generate).toBeEnabled();
+  await picker.selectOption("medium");
+  await expect(generate).toBeDisabled();
+  await expect(dialog.getByText("sudo reachcommander subtitles download-models --medium")).toBeVisible();
+  expect(subtitles.creates).toEqual([]);
+  subtitles.capabilities = { ...ready, mediumAvailable: true };
+  await dialog.getByTestId("subtitle-recheck").click();
+  await expect(generate).toBeEnabled();
+  await expect(picker).toHaveValue("medium");
+  await generate.click();
+  await expect(page.getByRole("dialog", { name: "Subtitle jobs" })).toContainText("Whisper Medium");
+  expect(subtitles.creates[0].transcriptionModel).toBe("medium");
+});
+
 test("offers English when Romanian is not installed and preserves source restrictions", async ({
   page,
 }) => {
@@ -256,7 +280,7 @@ test("keeps file navigation usable during readiness loading and supports retry a
 
 for (const entryPoint of ['menu', 'context menu'] as const) {
   test(`generates a selected batch through the ${entryPoint} and restores its full progress`, async ({ page }, testInfo) => {
-    const subtitles = await routeSubtitles(page);
+    const subtitles = await routeSubtitles(page, { ...ready, mediumAvailable: true });
     const first = await openMovie(page);
     const panel = page.getByTestId('right-panel');
     const second = panel.locator('tr[data-path="/Movies/Gladiator II.mkv"]');
@@ -276,6 +300,9 @@ for (const entryPoint of ['menu', 'context menu'] as const) {
     await expect(configure.getByRole('list', { name: 'Selected videos' }).locator('li'))
       .toHaveText(paths);
     await expect(configure).toContainText('one at a time');
+    const model = configure.getByLabel('Transcription model');
+    await expect(model).toHaveValue('small');
+    await model.selectOption('medium');
     await expect(configure.getByTestId('subtitle-generate')).toBeEnabled();
     if (entryPoint === 'context menu') {
       const bounds = await configure.boundingBox();
@@ -287,17 +314,18 @@ for (const entryPoint of ['menu', 'context menu'] as const) {
     await configure.getByTestId('subtitle-generate').click();
     const progress = page.getByRole('dialog', { name: 'Subtitle jobs' });
     await expect(progress).toContainText('0 of 2 files processed');
+    await expect(progress).toContainText('Whisper Medium');
     expect(subtitles.creates).toEqual([{
       sourceId: 'media', path: paths[0], paths,
-      english: true, romanian: true, skipExisting: true,
+      english: true, romanian: true, skipExisting: true, transcriptionModel: 'medium',
     }]);
     const files = paths.map(path => ({ path, phase: 'pending' as const, error: null }));
-    subtitles.jobs = [job({ romanian: true, currentPath: paths[0], files: [
+    subtitles.jobs = [job({ transcriptionModel: 'medium', romanian: true, currentPath: paths[0], files: [
       { ...files[0], phase: 'running' }, files[1],
     ] })];
     await expect(progress.getByRole('list', { name: 'Subtitle file results' }).locator('li').first())
       .toContainText('Running');
-    subtitles.jobs = [job({ romanian: true, currentPath: paths[1], files: [
+    subtitles.jobs = [job({ transcriptionModel: 'medium', romanian: true, currentPath: paths[1], files: [
       { ...files[0], phase: 'completed' }, { ...files[1], phase: 'running' },
     ] })];
     await expect(progress).toContainText('1 of 2 files processed');
@@ -306,9 +334,10 @@ for (const entryPoint of ['menu', 'context menu'] as const) {
     await openSubtitlesMenu(page);
     await page.getByTestId('toolbar-subtitle-jobs').click();
     await expect(progress).toContainText('1 of 2 files processed');
+    await expect(progress).toContainText('Whisper Medium');
     await expect(progress.getByRole('list', { name: 'Subtitle file results' }).locator('li'))
       .toHaveCount(2);
-    subtitles.jobs = [job({ romanian: true, phase: 'completed', currentPath: null, files: [
+    subtitles.jobs = [job({ transcriptionModel: 'medium', romanian: true, phase: 'completed', currentPath: null, files: [
       { ...files[0], phase: 'completed' }, { ...files[1], phase: 'completed' },
     ] })];
     await expect(progress).toContainText('2 of 2 files processed');

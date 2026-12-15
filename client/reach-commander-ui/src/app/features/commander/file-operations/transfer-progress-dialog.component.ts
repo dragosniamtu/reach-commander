@@ -1,12 +1,13 @@
 import { A11yModule } from '@angular/cdk/a11y';
 import { ChangeDetectionStrategy, Component, HostListener, computed, effect, inject, output, signal } from '@angular/core';
 import { FileOperationKind, FileOperationStatusDto } from '../../../core/api/api.models';
+import { DialogFocusDirective } from '../../../shared/directives/dialog-focus.directive';
 import { FileSizePipe } from '../../../shared/pipes/file-size.pipe';
 import { FileOperationStore } from './file-operation.store';
 
 @Component({
   selector: 'app-transfer-progress-dialog',
-  imports: [A11yModule, FileSizePipe],
+  imports: [A11yModule, DialogFocusDirective, FileSizePipe],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './transfer-progress-dialog.component.html',
   styleUrl: './transfer-progress-dialog.component.scss',

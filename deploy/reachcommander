@@ -46,7 +46,8 @@ Usage:
   reachcommander restart
   reachcommander doctor
   reachcommander source add
-  reachcommander subtitles enable|disable|status|download-models|recover
+  reachcommander subtitles enable|disable|status|recover
+  reachcommander subtitles download-models [--medium]
   reachcommander update [stable|edge|vX.Y.Z]
   reachcommander uninstall
 EOF
@@ -79,6 +80,9 @@ validate_invocation() {
       (( argument_count == 2 )) && [[ "${2:-}" == 'add' ]] || return 64
       ;;
     subtitles)
+      if (( argument_count == 3 )) && [[ "$2" == 'download-models' && "$3" == '--medium' ]]; then
+        return 0
+      fi
       (( argument_count == 2 )) || return 64
       case "${2:-}" in enable | disable | status | download-models | recover) ;; *) return 64 ;; esac
       ;;
@@ -1893,7 +1897,7 @@ case "$1" in
   subtitles)
     rc_acquire_lock
     [[ -f "$RC_INSTALL_ROOT/bin/subtitle_management.py" ]] || { rc_die 'refresh the verified installer to install the subtitle manager'; exit 1; }
-    rc_subtitles "$2"
+    rc_subtitles "${@:2}"
     ;;
   status)
     command_status

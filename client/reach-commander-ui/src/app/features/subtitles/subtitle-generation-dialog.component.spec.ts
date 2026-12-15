@@ -31,6 +31,30 @@ describe('SubtitleGenerationDialogComponent', () => {
   });
   afterEach(() => http.verify());
 
+  it('defaults to Small, explains missing Medium, and rechecks without changing the selection', async () => {
+    const picker = fixture.nativeElement.querySelector('#transcription-model') as HTMLSelectElement;
+    const generate = fixture.nativeElement.querySelector('[data-testid="subtitle-generate"]');
+    expect(picker.value).toBe('small');
+    expect(generate.disabled).toBe(false);
+    picker.value = 'medium';
+    picker.dispatchEvent(new Event('change'));
+    fixture.detectChanges();
+    expect(generate.disabled).toBe(true);
+    expect(fixture.nativeElement.textContent).toContain('download-models --medium');
+    fixture.nativeElement.querySelector('[data-testid="subtitle-recheck"]').click();
+    http.expectOne('/api/subtitle-jobs/capabilities').flush({ ...ready, mediumAvailable: true });
+    await Promise.resolve();
+    fixture.detectChanges();
+    expect(generate.disabled).toBe(false);
+    expect(picker.value).toBe('medium');
+    expect(fixture.nativeElement.textContent).not.toContain('download-models --medium');
+    store.open({ panelSide: 'left', sourceId: 'media', sourceName: 'Media', path: '/Other.mkv' });
+    http.expectOne('/api/subtitle-jobs/capabilities').flush({ ...ready, mediumAvailable: true });
+    await Promise.resolve();
+    fixture.detectChanges();
+    expect(picker.value).toBe('small');
+  });
+
   it('lists every selected video before starting and explains sequential processing', async () => {
     const context = {
       panelSide: 'left' as const,

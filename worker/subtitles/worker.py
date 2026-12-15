@@ -33,6 +33,7 @@ HEARTBEAT_INTERVAL = 5
 ID = re.compile(r"[a-f0-9]{32}\Z")
 VIDEO_EXTENSIONS = {".mkv", ".mp4", ".avi", ".mov", ".m4v", ".webm"}
 TERMINAL = {"completed", "failed", "cancelled"}
+WHISPER_MODELS = {"small": "whisper-small", "medium": "whisper-medium"}
 
 
 class WorkerError(Exception):
@@ -81,7 +82,9 @@ def no_links(path: Path):
 
 
 def validate_request(value, expected_id):
-    if (not isinstance(value, dict) or set(value) != {"version", "id", "videoPath", "romanian"}
+    if (not isinstance(value, dict) or set(value) - {"transcriptionModel"} != {"version", "id", "videoPath", "romanian"}
+            or not isinstance(value.get("transcriptionModel", "small"), str)
+            or value.get("transcriptionModel", "small") not in WHISPER_MODELS
             or type(value["version"]) is not int or value["version"] != 1
             or not isinstance(value["id"], str) or not ID.fullmatch(value["id"])
             or value["id"] != expected_id or type(value["romanian"]) is not bool
@@ -355,9 +358,10 @@ def offline_environment():
     os.environ["TOKENIZERS_PARALLELISM"] = "false"
 
 
-def load_whisper(config):
-    path = config.models / "whisper-small"
-    if not ModelReadiness(config.models).valid("whisper-small"):
+def load_whisper(config, model="small"):
+    directory = WHISPER_MODELS[model]
+    path = config.models / directory
+    if not ModelReadiness(config.models).valid(directory):
         raise WorkerError("models_missing")
     from faster_whisper import WhisperModel
     return WhisperModel(str(path), device="cpu", compute_type="int8", cpu_threads=config.threads,
@@ -426,7 +430,8 @@ def execute(request, config, temp, progress):
             extract_audio(source, audio, stream, duration, config, descriptors)
         stage = "transcribing"
         progress(stage, 15)
-        cues = transcribe_english(load_whisper(config), audio, duration, progress)
+        cues = transcribe_english(load_whisper(config, request.get("transcriptionModel", "small")),
+                                  audio, duration, progress)
         # Validate English even if Romanian alone will ultimately be installed.
         render_subtitles(cues)
         translations = None
@@ -596,7 +601,7 @@ class Supervisor:
         self.repair_requests = config.shared / "repair-requests"
         self.repair_results = config.shared / "repair-results"
         self.stop = threading.Event()
-        self.model_availability = (False, False)
+        self.invalidate_models()
         self.model_readiness = ModelReadiness(config.models, self.invalidate_models)
         self.next_heartbeat = 0
         for directory in (self.requests, self.results, self.repair_requests, self.repair_results, config.temp):
@@ -604,7 +609,7 @@ class Supervisor:
             no_links(directory)
 
     def invalidate_models(self):
-        self.model_availability = (False, False)
+        self.model_availability = (False, False, False)
 
     def scan_models(self):
         while not self.stop.is_set():
@@ -612,17 +617,20 @@ class Supervisor:
                 self.model_availability = self.model_readiness.snapshot()
             except Exception:
                 # Keep the supervisor usable if model setup is incomplete or invalid.
-                self.model_availability = (False, False)
+                self.invalidate_models()
             self.stop.wait(HEARTBEAT_INTERVAL)
 
     def publish_status(self):
         if time.monotonic() < self.next_heartbeat:
             return
-        english, romanian = self.model_availability
+        small, romanian, medium = self.model_availability
         updated = datetime.now(timezone.utc).isoformat()
-        atomic_json(self.config.shared / "status.json", {
-            "version": 1, "updatedAt": updated,
-            "englishAvailable": english, "romanianAvailable": romanian})
+        # Preserve the v1 heartbeat for existing hosts until Medium is installed.
+        status = {"version": 1, "updatedAt": updated,
+                  "englishAvailable": small, "romanianAvailable": romanian}
+        if medium:
+            status["mediumAvailable"] = True
+        atomic_json(self.config.shared / "status.json", status)
         atomic_json(self.config.shared / "repair-status.json", {
             "version": 1, "updatedAt": updated, "synchronizationAvailable": subtitle_sync.available()})
         self.next_heartbeat = time.monotonic() + HEARTBEAT_INTERVAL
@@ -747,10 +755,11 @@ def healthcheck(shared):
     """Check the serving loop heartbeat without loading or requiring models."""
     try:
         value = read_json(shared / "status.json", 4096)
-        if (not isinstance(value, dict) or set(value) != {"version", "updatedAt", "englishAvailable", "romanianAvailable"}
+        if (not isinstance(value, dict) or set(value) - {"mediumAvailable"} != {"version", "updatedAt", "englishAvailable", "romanianAvailable"}
                 or type(value["version"]) is not int or value["version"] != 1
                 or type(value["englishAvailable"]) is not bool or type(value["romanianAvailable"]) is not bool
-                or (value["romanianAvailable"] and not value["englishAvailable"])):
+                or type(value.get("mediumAvailable", False)) is not bool
+                or (value["romanianAvailable"] and not (value["englishAvailable"] or value.get("mediumAvailable")))):
             return False
         updated = datetime.fromisoformat(value["updatedAt"])
         if updated.utcoffset() is None or updated.utcoffset().total_seconds() != 0:

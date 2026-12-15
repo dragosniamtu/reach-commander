@@ -7,15 +7,30 @@ test('renames one file with F4 and restores the renamed row', async ({ page }) =
   await page.keyboard.press('F4');
   const dialog = page.getByTestId('single-rename-dialog');
   await expect(dialog).toContainText('Rename file');
-  await dialog.getByLabel('New name').fill('final.txt');
+  await expect(dialog.getByLabel('New name')).toBeFocused();
+  await page.keyboard.type('final.txt');
   await expect(dialog.getByTestId('single-rename-submit')).toBeEnabled();
-  await dialog.getByTestId('single-rename-submit').click();
+  await page.keyboard.press('Enter');
 
   await expect(dialog).toBeHidden();
   await expect(left.getByText('final.txt', { exact: true })).toBeVisible();
   await expect(left.getByText('draft.txt', { exact: true })).toHaveCount(0);
   await expect(left.locator('tr[data-path="/Single Rename Lab/File Case/final.txt"]'))
     .toHaveClass(/cursor/);
+});
+
+test('respects keyboard focus on Cancel in the name dialogs', async ({ page }) => {
+  const left = await openLabFolder(page, 'Conflict Case');
+  await left.getByText('source.txt', { exact: true }).click();
+  for (const key of ['F4', 'F7']) {
+    await page.keyboard.press(key);
+    const dialog = page.getByRole('dialog');
+    await expect(dialog.getByRole('textbox')).toBeFocused();
+    await page.keyboard.press('Tab');
+    await expect(dialog.getByRole('button', { name: 'Cancel', exact: true })).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(dialog).toBeHidden();
+  }
 });
 
 test('renames one folder from its context menu', async ({ page }) => {

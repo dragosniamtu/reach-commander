@@ -38,13 +38,13 @@ class ReadinessTests(unittest.TestCase):
 
     def test_models_require_all_pinned_files_and_hashes(self):
         from model_readiness import validate_models
-        self.assertEqual(validate_models(self.models), (False, False))
+        self.assertEqual(validate_models(self.models), (False, False, False))
         whisper = self.prepare("whisper-small")
-        self.assertEqual(validate_models(self.models), (True, False))
+        self.assertEqual(validate_models(self.models), (True, False, False))
         self.prepare("marian-en-ro")
-        self.assertEqual(validate_models(self.models), (True, True))
+        self.assertEqual(validate_models(self.models), (True, True, False))
         (whisper / "model.bin").write_bytes(b"corrupt")
-        self.assertEqual(validate_models(self.models), (False, False))
+        self.assertEqual(validate_models(self.models), (False, False, False))
 
     def test_stale_revision_missing_manifest_and_files_are_unavailable(self):
         from model_readiness import validate_models
@@ -64,26 +64,26 @@ class ReadinessTests(unittest.TestCase):
             else:
                 manifest.write_bytes(b" " * 65537)
             with self.subTest(damage=damage):
-                self.assertEqual(validate_models(self.models), (False, False))
+                self.assertEqual(validate_models(self.models), (False, False, False))
 
     def test_cached_models_are_revalidated_after_artifacts_change(self):
         from model_readiness import ModelReadiness
         target = self.prepare("whisper-small")
         cache = ModelReadiness(self.models)
-        self.assertEqual(cache.snapshot(), (True, False))
+        self.assertEqual(cache.snapshot(), (True, False, False))
         with patch("hashlib.file_digest", side_effect=AssertionError("Unchanged model was hashed again")):
-            self.assertEqual(cache.snapshot(), (True, False))
+            self.assertEqual(cache.snapshot(), (True, False, False))
         (target / "model.bin").write_bytes(b"modified")
-        self.assertEqual(cache.snapshot(), (False, False))
+        self.assertEqual(cache.snapshot(), (False, False, False))
 
     def test_invalid_cached_models_are_not_rehashed_until_they_change(self):
         from model_readiness import ModelReadiness
         target = self.prepare("whisper-small")
         (target / "model.bin").write_bytes(b"corrupt")
         cache = ModelReadiness(self.models)
-        self.assertEqual(cache.snapshot(), (False, False))
+        self.assertEqual(cache.snapshot(), (False, False, False))
         with patch("hashlib.file_digest", side_effect=AssertionError("Unchanged corrupt model was hashed again")):
-            self.assertEqual(cache.snapshot(), (False, False))
+            self.assertEqual(cache.snapshot(), (False, False, False))
 
     def test_invalid_artifacts_are_rejected_before_runtime_model_load(self):
         target = self.prepare("whisper-small")
@@ -91,6 +91,26 @@ class ReadinessTests(unittest.TestCase):
         config = self.supervisor().config
         with self.assertRaisesRegex(worker.WorkerError, "models_missing"):
             worker.load_whisper(config)
+
+    def test_medium_is_optional_verified_separately_and_never_falls_back_to_small(self):
+        supervisor = self.supervisor()
+        self.prepare("whisper-small")
+        self.prepare("marian-en-ro")
+        target = self.prepare("whisper-medium")
+        supervisor.model_availability = supervisor.model_readiness.snapshot()
+        supervisor.publish_status()
+        status = worker.read_json(supervisor.config.shared / "status.json")
+        self.assertTrue(status["mediumAvailable"])
+        self.assertTrue(worker.healthcheck(supervisor.config.shared))
+        with patch.dict(sys.modules, {"faster_whisper": unittest.mock.Mock()}) as modules:
+            worker.load_whisper(supervisor.config, "medium")
+            modules["faster_whisper"].WhisperModel.assert_called_once_with(
+                str(target), device="cpu", compute_type="int8", cpu_threads=2,
+                num_workers=1, local_files_only=True)
+        (target / "model.bin").write_bytes(b"corrupt")
+        with self.assertRaisesRegex(worker.WorkerError, "models_missing"):
+            worker.load_whisper(supervisor.config, "medium")
+        self.assertEqual(supervisor.model_readiness.snapshot(), (True, True, False))
 
     def test_invalid_translation_manifest_is_rejected_before_runtime_model_load(self):
         target = self.prepare("marian-en-ro")
@@ -107,7 +127,7 @@ class ReadinessTests(unittest.TestCase):
         original = self.root / "outside.bin"
         path.rename(original)
         path.symlink_to(original)
-        self.assertEqual(validate_models(self.models), (False, False))
+        self.assertEqual(validate_models(self.models), (False, False, False))
 
     def supervisor(self):
         return worker.Supervisor(worker.Config(self.root / "mail", (self.root,), self.models,
@@ -120,7 +140,7 @@ class ReadinessTests(unittest.TestCase):
         def slow_verification(*_):
             entered.set()
             release.wait(5)
-            return False, False
+            return False, False, False
         with patch.object(supervisor.model_readiness, "snapshot", side_effect=slow_verification):
             thread = threading.Thread(target=supervisor.serve)
             thread.start()
@@ -150,6 +170,7 @@ class ReadinessTests(unittest.TestCase):
         worker.atomic_json(path, base)
         self.assertTrue(worker.healthcheck(supervisor.config.shared))
         for status in ({}, base | {"version": True}, base | {"englishAvailable": "false"},
+                       base | {"mediumAvailable": "true"}, base | {"otherModel": True},
                        base | {"updatedAt": (datetime.now(timezone.utc) - timedelta(seconds=31)).isoformat()},
                        base | {"updatedAt": (datetime.now(timezone.utc) + timedelta(seconds=10)).isoformat()}):
             worker.atomic_json(path, status)

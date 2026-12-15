@@ -6,6 +6,7 @@ import {
   SubtitleContext,
   SubtitleCapabilities,
   SubtitleJobStatus,
+  TranscriptionModel,
   subtitleJobActive,
 } from './subtitle-generation.models';
 
@@ -35,6 +36,7 @@ export class SubtitleGenerationStore {
   readonly jobs = this.mutableJobs.asReadonly();
   readonly dialog = signal<'closed' | 'configure' | 'jobs'>('closed');
   readonly context = signal<SubtitleContext | null>(null);
+  readonly transcriptionModel = signal<TranscriptionModel>('small');
   readonly english = signal(true);
   readonly romanian = signal(false);
   readonly skipExisting = signal(true);
@@ -65,6 +67,12 @@ export class SubtitleGenerationStore {
   readonly romanianAvailable = computed(
     () => this.serviceReady() && this.capabilities()?.romanianAvailable === true,
   );
+  readonly modelAvailable = computed(() => {
+    const capabilities = this.capabilities();
+    return this.transcriptionModel() === 'medium'
+      ? capabilities?.mediumAvailable === true
+      : (capabilities?.smallAvailable ?? capabilities?.englishAvailable) === true;
+  });
   readonly readinessMessage = computed(() => {
     const capabilities = this.capabilities();
     if (this.capabilitiesLoading()) return 'Checking subtitle availability…';
@@ -75,6 +83,12 @@ export class SubtitleGenerationStore {
       return 'Subtitle generation is disabled on this server. Ask your administrator to enable the free CPU subtitle service.';
     if (!capabilities.workerAvailable)
       return 'The subtitle worker is offline. Ask your administrator to start the subtitle service, then recheck.';
+    if (this.dialog() === 'configure' && !this.modelAvailable()) {
+      if (this.transcriptionModel() === 'medium')
+        return 'Whisper Medium is unavailable. Ask your administrator to run the following command on the server, then recheck.';
+      if (capabilities.mediumAvailable)
+        return 'Whisper Small is unavailable. Choose Whisper Medium or reinstall Small.';
+    }
     if (!capabilities.englishAvailable && !capabilities.romanianAvailable)
       return 'No subtitle language models are ready. Ask your administrator to finish subtitle model setup, then recheck.';
     if (!capabilities.englishAvailable)
@@ -89,6 +103,7 @@ export class SubtitleGenerationStore {
       (this.english() || this.romanian()) &&
       !this.submitting() &&
       this.serviceReady() &&
+      this.modelAvailable() &&
       (!this.english() || this.englishAvailable()) &&
       (!this.romanian() || this.romanianAvailable()),
   );
@@ -113,6 +128,7 @@ export class SubtitleGenerationStore {
         ...(context.paths ? { paths: Object.freeze([...context.paths]) } : {}),
       }),
     );
+    this.transcriptionModel.set('small');
     this.english.set(true);
     this.romanian.set(false);
     this.skipExisting.set(true);
@@ -196,6 +212,7 @@ export class SubtitleGenerationStore {
         sourceId: context.sourceId,
         path: context.path,
         ...(context.paths ? { paths: context.paths } : {}),
+        ...(this.transcriptionModel() === 'medium' ? { transcriptionModel: 'medium' } : {}),
         english: this.english(),
         romanian: this.romanian(),
         skipExisting: this.skipExisting(),
@@ -207,7 +224,10 @@ export class SubtitleGenerationStore {
     } catch (error) {
       if (session === this.session) {
         this.error.set(safeError(error, 'Subtitle generation could not be started.'));
-        if (error instanceof HttpErrorResponse && error.status === 503)
+        if (
+          error instanceof HttpErrorResponse &&
+          (error.status === 503 || error.error?.code === 'subtitle_models_missing')
+        )
           void this.loadCapabilities();
       }
     } finally {
@@ -255,6 +275,7 @@ export class SubtitleGenerationStore {
     this.selectedJobId.set(null);
     this.dialog.set('closed');
     this.submitting.set(false);
+    this.transcriptionModel.set('small');
     this.english.set(true);
     this.romanian.set(false);
     this.skipExisting.set(true);

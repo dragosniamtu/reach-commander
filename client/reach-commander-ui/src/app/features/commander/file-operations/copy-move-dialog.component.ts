@@ -1,37 +1,28 @@
 import { A11yModule } from '@angular/cdk/a11y';
 import {
-  AfterViewInit,
   ChangeDetectionStrategy,
   Component,
-  ElementRef,
   HostListener,
-  ViewChild,
   inject,
   output,
   signal,
 } from '@angular/core';
 import { FileOperationConflictDecision } from '../../../core/api/api.models';
+import { DialogFocusDirective } from '../../../shared/directives/dialog-focus.directive';
 import { FileSizePipe } from '../../../shared/pipes/file-size.pipe';
 import { FileOperationStore } from './file-operation.store';
 
 @Component({
   selector: 'app-copy-move-dialog',
-  imports: [A11yModule, FileSizePipe],
+  imports: [A11yModule, DialogFocusDirective, FileSizePipe],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './copy-move-dialog.component.html',
   styleUrl: './copy-move-dialog.component.scss',
 })
-export class CopyMoveDialogComponent implements AfterViewInit {
+export class CopyMoveDialogComponent {
   readonly store = inject(FileOperationStore);
   readonly lastDecision = signal<FileOperationConflictDecision | null>(null);
   readonly closed = output<void>();
-
-  @ViewChild('destinationInput', { read: ElementRef })
-  private destinationInput?: ElementRef<HTMLInputElement>;
-
-  ngAfterViewInit(): void {
-    this.destinationInput?.nativeElement.focus({ preventScroll: true });
-  }
 
   destinationChanged(event: Event): void {
     void this.store.setDestination((event.target as HTMLInputElement).value);

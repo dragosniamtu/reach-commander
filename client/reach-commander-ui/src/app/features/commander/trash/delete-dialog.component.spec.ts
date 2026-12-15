@@ -56,6 +56,10 @@ describe('DeleteDialogComponent', () => {
 
     expect(store.changeDeleteMode).toHaveBeenCalledWith('permanent');
     expect(fixture.nativeElement.textContent).toContain('Managed Trash is unavailable');
+    store.deletePreview.set(preview({ mode: 'permanent', trashAvailable: false }));
+    fixture.detectChanges();
+    expect(document.activeElement).toBe(fixture.nativeElement.querySelector('.permanent-warning'));
+    expect(store.submitDelete).not.toHaveBeenCalled();
   });
 
   function button(label: string): HTMLButtonElement {

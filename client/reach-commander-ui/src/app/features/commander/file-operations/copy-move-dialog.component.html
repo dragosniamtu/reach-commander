@@ -37,7 +37,7 @@
         <label class="destination-field" for="operation-destination">
           <span>Destination path</span>
           <input
-            #destinationInput
+            [appDialogFocus]="!!store.error() && !store.preview() && !store.busy()"
             id="operation-destination"
             type="text"
             autocomplete="off"
@@ -49,7 +49,7 @@
         </label>
 
         @if (store.busy()) {
-          <div class="preview-pending" role="status" aria-live="polite">Checking destination…</div>
+          <div class="preview-pending" role="status" aria-live="polite" tabindex="-1" cdkFocusInitial>Checking destination…</div>
         }
 
         @if (store.preview(); as preview) {
@@ -73,6 +73,7 @@
                     <span>Conflict action for {{ basename(conflict.destinationLogicalPath) }}</span>
                     <code>{{ conflict.destinationLogicalPath }}</code>
                     <select
+                      [appDialogFocus]="$first && !store.busy() && !store.canSubmit()"
                       [value]="store.conflictDecisions().get(conflict.conflictId) ?? ''"
                       [disabled]="store.busy()"
                       (change)="decisionChanged(conflict.conflictId, $event)"
@@ -98,7 +99,7 @@
         <span aria-live="polite">{{ store.canSubmit() ? 'Ready to start' : 'Review the destination and conflicts' }}</span>
         <div>
           <button type="button" (click)="cancel()">Cancel</button>
-          <button type="button" class="primary" [disabled]="!store.canSubmit()" (click)="start()">Start</button>
+          <button type="button" class="primary" [appDialogFocus]="store.canSubmit()" [disabled]="!store.canSubmit()" (click)="start()">Start</button>
         </div>
       </footer>
     }

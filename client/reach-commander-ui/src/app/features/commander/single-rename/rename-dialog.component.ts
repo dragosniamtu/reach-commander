@@ -99,7 +99,7 @@ export class RenameDialogComponent implements AfterViewInit {
     if (event.key === 'Escape') {
       event.preventDefault();
       this.requestClose();
-    } else if (event.key === 'Enter') {
+    } else if (event.key === 'Enter' && event.target instanceof HTMLInputElement && !event.isComposing) {
       event.preventDefault();
       this.submit();
     }

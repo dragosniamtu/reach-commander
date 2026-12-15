@@ -19,7 +19,7 @@ public sealed class SubtitleMailboxTests : IDisposable
             Enabled = true, SharedPath = _directory.Path, WorkerTimeout = TimeSpan.FromHours(6),
             PollInterval = TimeSpan.FromMilliseconds(10), WorkerUnavailableGrace = TimeSpan.FromMilliseconds(50),
         }));
-        var task = engine.GenerateAsync(new("media", "/movie.mkv", "/media/movie.mkv", "/", 1, 2), false,
+        var task = engine.GenerateAsync(new("media", "/movie.mkv", "/media/movie.mkv", "/", 1, 2), false, "small",
             _ => Task.CompletedTask, default);
         var (id, _) = await WaitForRequest();
         File.Delete(Path.Combine(_directory.Path, "status.json"));
@@ -37,7 +37,7 @@ public sealed class SubtitleMailboxTests : IDisposable
             Enabled = true, SharedPath = _directory.Path, WorkerTimeout = TimeSpan.FromSeconds(10),
             PollInterval = TimeSpan.FromMilliseconds(10), WorkerUnavailableGrace = TimeSpan.FromMilliseconds(50),
         }));
-        var task = engine.GenerateAsync(new("media", "/movie.mkv", "/media/movie.mkv", "/", 1, 2), false,
+        var task = engine.GenerateAsync(new("media", "/movie.mkv", "/media/movie.mkv", "/", 1, 2), false, "small",
             _ => Task.CompletedTask, default);
         var (id, _) = await WaitForRequest();
         await Task.Delay(200);
@@ -55,20 +55,27 @@ public sealed class SubtitleMailboxTests : IDisposable
             PollInterval = TimeSpan.FromMilliseconds(10),
         }));
         var error = await Assert.ThrowsAsync<SubtitleGenerationException>(() => engine.GenerateAsync(
-            new("media", "/movie.mkv", "/media/movie.mkv", "/", 1, 2), false, _ => Task.CompletedTask, default));
+            new("media", "/movie.mkv", "/media/movie.mkv", "/", 1, 2), false, "small", _ => Task.CompletedTask, default));
         Assert.Equal("subtitle_worker_unavailable", error.Code);
         Assert.False(Directory.Exists(Path.Combine(_directory.Path, "requests")));
     }
 
-    [Fact]
-    public async Task Request_uses_server_path_and_completed_result_is_consumed_and_cleaned()
+    [Theory]
+    [InlineData("small")]
+    [InlineData("medium")]
+    public async Task Request_uses_server_path_and_completed_result_is_consumed_and_cleaned(string transcriptionModel)
     {
         var engine = CreateEngine();
+        if (transcriptionModel == "medium") WriteStatus(medium: true);
         var video = new SubtitleVideo("media", "/Movie ü.mkv", "/sources/media/Movie ü.mkv", "/", 1, 2);
-        var task = engine.GenerateAsync(video, true, _ => Task.CompletedTask, default);
+        var task = engine.GenerateAsync(video, true, transcriptionModel, _ => Task.CompletedTask, default);
         var (id, request) = await WaitForRequest();
         Assert.Equal(video.PhysicalPath, request.GetProperty("videoPath").GetString());
         Assert.True(request.GetProperty("romanian").GetBoolean());
+        if (transcriptionModel == "medium")
+            Assert.Equal("medium", request.GetProperty("transcriptionModel").GetString());
+        else
+            Assert.False(request.TryGetProperty("transcriptionModel", out _));
         WriteResult(id, "completed", "English", "Romanian");
         var result = await task.WaitAsync(TimeSpan.FromSeconds(5));
         Assert.Equal(new SubtitleEngineResult("English", "Romanian"), result);
@@ -79,7 +86,7 @@ public sealed class SubtitleMailboxTests : IDisposable
     [Fact]
     public async Task No_audio_error_is_safe_and_does_not_return_worker_details()
     {
-        var task = CreateEngine().GenerateAsync(new("media", "/movie.mkv", "/private/movie.mkv", "/", 1, 2), false, _ => Task.CompletedTask, default);
+        var task = CreateEngine().GenerateAsync(new("media", "/movie.mkv", "/private/movie.mkv", "/", 1, 2), false, "small", _ => Task.CompletedTask, default);
         var (id, _) = await WaitForRequest();
         WriteResult(id, "failed", null, null, "no_audio");
         var error = await Assert.ThrowsAsync<SubtitleGenerationException>(() => task);
@@ -91,7 +98,7 @@ public sealed class SubtitleMailboxTests : IDisposable
     public async Task Cancellation_leaves_durable_marker_until_worker_acknowledges()
     {
         using var cancellation = new CancellationTokenSource();
-        var task = CreateEngine().GenerateAsync(new("media", "/movie.mkv", "/media/movie.mkv", "/", 1, 2), false, _ => Task.CompletedTask, cancellation.Token);
+        var task = CreateEngine().GenerateAsync(new("media", "/movie.mkv", "/media/movie.mkv", "/", 1, 2), false, "small", _ => Task.CompletedTask, cancellation.Token);
         var (id, _) = await WaitForRequest();
         await cancellation.CancelAsync();
         await WaitUntil(() => File.Exists(Path.Combine(_directory.Path, "requests", id + ".cancel")));
@@ -103,7 +110,7 @@ public sealed class SubtitleMailboxTests : IDisposable
     [Fact]
     public async Task Wrong_result_identifier_is_rejected()
     {
-        var task = CreateEngine().GenerateAsync(new("media", "/movie.mkv", "/media/movie.mkv", "/", 1, 2), false, _ => Task.CompletedTask, default);
+        var task = CreateEngine().GenerateAsync(new("media", "/movie.mkv", "/media/movie.mkv", "/", 1, 2), false, "small", _ => Task.CompletedTask, default);
         var (id, _) = await WaitForRequest();
         WriteResult(id, "completed", "English", resultId: Guid.NewGuid().ToString("N"));
         var error = await Assert.ThrowsAsync<SubtitleGenerationException>(() => task);
@@ -119,9 +126,10 @@ public sealed class SubtitleMailboxTests : IDisposable
         }));
     }
 
-    private void WriteStatus() => _directory.Write("status.json", JsonSerializer.Serialize(new
+    private void WriteStatus(bool medium = false) => _directory.Write("status.json", JsonSerializer.Serialize(new
     {
         version = 1, updatedAt = DateTimeOffset.UtcNow, englishAvailable = true, romanianAvailable = true,
+        mediumAvailable = medium,
     }));
 
     private async Task<(string Id, JsonElement Request)> WaitForRequest()

@@ -63,6 +63,11 @@ export class SubtitleGenerationDialogComponent implements AfterViewInit {
     this.store.skipExisting.set((event.target as HTMLInputElement).checked);
   }
 
+  setTranscriptionModel(event: Event): void {
+    const value = (event.target as HTMLSelectElement).value;
+    if (value === 'small' || value === 'medium') this.store.transcriptionModel.set(value);
+  }
+
   nativeCancel(event: Event): void {
     event.preventDefault();
     this.closeRequested.emit();

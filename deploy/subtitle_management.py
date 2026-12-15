@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import argparse
+import base64
 from datetime import datetime, timezone
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -26,6 +28,7 @@ WORKER_PATTERN = re.compile(re.escape(WORKER_REPOSITORY) + r'@sha256:[0-9a-f]{64
 APP_PATTERN = re.compile(re.escape(renderer.REPOSITORY) + r'@sha256:[0-9a-f]{64}')
 MODEL_FILES = {
     'whisper-small': {'config.json', 'model.bin', 'tokenizer.json', 'vocabulary.txt', 'README.md'},
+    'whisper-medium': {'config.json', 'model.bin', 'tokenizer.json', 'vocabulary.txt', 'README.md'},
     'marian-en-ro': {'config.json', 'generation_config.json', 'pytorch_model.bin', 'source.spm',
                      'target.spm', 'tokenizer_config.json', 'vocab.json', 'README.md'},
 }
@@ -145,6 +148,16 @@ class SubtitleManager:
             name = relative[len(prefix):]
             if name in names | {'download-manifest.json', 'download-manifest.json.tmp', '.cache/huggingface/.gitignore'}:
                 return True
+            # huggingface-hub 0.36 names partial files after the metadata filename hash.
+            # Recognize only our allowlisted artifacts so interrupted downloads can resume.
+            partial = re.fullmatch(
+                r'\.cache/huggingface/download/([\w-]{27}=)\.(?:[a-f0-9]{40}|[a-f0-9]{64})\.incomplete', name)
+            if partial:
+                for filename in names:
+                    digest = hashlib.sha1((filename + '.metadata').encode(), usedforsecurity=False).digest()
+                    if base64.urlsafe_b64encode(digest).decode() == partial[1]:
+                        return True
+                return False
             for model_file in names:
                 if re.fullmatch(r'\.cache/huggingface/download/' + re.escape(model_file) +
                                 r'(\.(metadata|lock)|\.[a-f0-9]{40,64}\.incomplete)', name):
@@ -231,22 +244,23 @@ class SubtitleManager:
             descriptor = os.open(path, os.O_RDONLY | getattr(os, 'O_NOFOLLOW', 0) | getattr(os, 'O_NONBLOCK', 0))
             with os.fdopen(descriptor, 'r', encoding='utf-8') as stream:
                 if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
-                    return False, False
+                    return False, False, False
                 raw = stream.read(4097)
             if len(raw) > 4096:
-                return False, False
+                return False, False, False
             value = json.loads(raw)
-            if (type(value) is not dict or set(value) != {'version', 'updatedAt', 'englishAvailable', 'romanianAvailable'}
+            if (type(value) is not dict or set(value) - {'mediumAvailable'} != {'version', 'updatedAt', 'englishAvailable', 'romanianAvailable'}
                     or type(value['version']) is not int or value['version'] != 1
                     or type(value['englishAvailable']) is not bool or type(value['romanianAvailable']) is not bool
-                    or value['romanianAvailable'] and not value['englishAvailable']):
-                return False, False
+                    or type(value.get('mediumAvailable', False)) is not bool
+                    or value['romanianAvailable'] and not (value['englishAvailable'] or value.get('mediumAvailable'))):
+                return False, False, False
             timestamp = datetime.fromisoformat(value['updatedAt'].replace('Z', '+00:00'))
             if timestamp.tzinfo is None or not -5 <= (datetime.now(timezone.utc) - timestamp).total_seconds() <= 30:
-                return False, False
-            return value['englishAvailable'], value['romanianAvailable']
+                return False, False, False
+            return value['englishAvailable'], value['romanianAvailable'], value.get('mediumAvailable', False)
         except (OSError, ValueError, TypeError, AttributeError):
-            return False, False
+            return False, False, False
 
     def toggle(self, enabled):
         self.require_idle()
@@ -303,7 +317,7 @@ class SubtitleManager:
         self.verify()
         self.marker.unlink()
 
-    def download_models(self):
+    def download_models(self, *, medium=False):
         self.require_idle()
         if not self.enabled():
             raise ValueError('Enable subtitles before downloading models')
@@ -319,12 +333,14 @@ class SubtitleManager:
                   '--tmpfs', '/tmp:size=256m,mode=1777',
                   '--mount', 'type=bind,src=' + str(self.root / 'subtitles/models') + ',dst=/models',
                   '--env', 'HF_HUB_OFFLINE=0', '--env', 'TRANSFORMERS_OFFLINE=0',
-                      '--entrypoint', 'python', image, '/app/download_models.py', '--romanian'], 7200)
+                  '--entrypoint', 'python', image, '/app/download_models.py', '--romanian',
+                  *(['--medium'] if medium else [])], 7200)
         finally:
             self.compose('restart', 'subtitle-worker')
         self.verify()
         for attempt in range(121):
-            if self.readiness() == (True, True):
+            small, romanian, medium_ready = self.readiness()
+            if small and romanian and (not medium or medium_ready):
                 return
             if attempt < 120:
                 time.sleep(1)
@@ -338,7 +354,10 @@ def main():
     parser.add_argument('--root', type=Path, default=Path(__file__).resolve().parent.parent)
     parser.add_argument('--image')
     parser.add_argument('--config-root', type=Path)
+    parser.add_argument('--medium', action='store_true')
     args = parser.parse_args()
+    if args.medium and args.action != 'download-models':
+        parser.error('--medium requires download-models')
     manager = SubtitleManager(args.root)
     try:
         if args.action in ('enable', 'disable'):
@@ -346,16 +365,17 @@ def main():
         elif args.action == 'status':
             manager.require_idle()
             manager.validate_storage()
-            print('Subtitles: ' + ('enabled (small/int8, CPU only, 2 threads, 6GB)' if manager.enabled() else 'disabled'))
+            print('Subtitles: ' + ('enabled (INT8, CPU only, 2 threads, 6GB)' if manager.enabled() else 'disabled'))
             if manager.enabled():
                 manager.verify()
-                english, romanian = manager.readiness()
-                print('English models: ' + ('ready' if english else 'unavailable'))
+                small, romanian, medium = manager.readiness()
+                print('Whisper Small (default): ' + ('ready' if small else 'unavailable'))
+                print('Whisper Medium (optional): ' + ('ready' if medium else 'unavailable'))
                 print('Romanian models: ' + ('ready' if romanian else 'unavailable'))
-                if not (english and romanian):
+                if not (small and romanian):
                     print('Prepare models explicitly: reachcommander subtitles download-models')
         elif args.action == 'download-models':
-            manager.download_models()
+            manager.download_models(medium=args.medium)
         elif args.action == 'recover':
             manager.recover()
         elif args.action == 'preflight':

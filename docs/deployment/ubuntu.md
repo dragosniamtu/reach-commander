@@ -33,7 +33,7 @@ chmod 0700 "$INSTALL_WORKDIR"
 trap 'rm -rf -- "$INSTALL_WORKDIR"' EXIT
 cd "$INSTALL_WORKDIR"
 
-REACHCOMMANDER_VERSION=v1.7.2
+REACHCOMMANDER_VERSION=v1.8.0
 REACHCOMMANDER_RELEASE_URL="https://github.com/dragosniamtu/reach-commander/releases/download/${REACHCOMMANDER_VERSION}"
 
 curl --fail --location --output reachcommander-installer.tar.gz \
@@ -446,9 +446,9 @@ Keep a verified backup until you have confirmed that you no longer need the acco
 
 ## Optional local AI subtitles
 
-Ubuntu can run a separate, free local CPU worker for English subtitles and optional English-to-Romanian translation. It uses Whisper **small/int8**, two threads, a **2 CPU / 6GB** runtime limit, and no paid API. Allow room for the application and operating system in addition to the worker's memory limit. Model preparation requires internet access; normal subtitle generation is offline.
+Ubuntu can run a separate, free local CPU worker for English subtitles and optional English-to-Romanian translation. It uses **Whisper Small** by default. Both Small and optional Medium use INT8, two threads, a **2 CPU / 6GB** runtime limit, and no paid API. Allow room for the application and operating system in addition to the worker's memory limit. Model preparation requires internet access; normal subtitle generation is offline.
 
-For an existing installation, rerun the current **checksum-verified Ubuntu installer** once using the flow above. Keep the existing runtime UID/GID and source choices during reconfiguration. This installs the root-owned manager without an additional installer question and retains authentication, durable application state and subtitle storage. An image-only update cannot install this helper. Subtitles are disabled by default:
+For an existing installation, rerun the current **checksum-verified Ubuntu installer** once using the flow above. Keep the saved configuration. This refreshes the host command and retains authentication, durable application state and subtitle storage. An image-only update cannot install this helper. Subtitles are disabled by default on new installations.
 
 ```bash
 sudo reachcommander subtitles enable
@@ -457,9 +457,14 @@ sudo reachcommander subtitles status
 sudo reachcommander doctor
 ```
 
+To add Whisper Medium, wait for subtitle jobs to finish and run
+`sudo reachcommander subtitles download-models --medium`. This adds about
+1.53 GB to the model cache. Choose the model in **Generate Subtitles**.
+The [subtitle guide](../ai-subtitles.md) explains how changing models affects existing subtitles.
+
 `enable` derives the immutable worker image from the selected trusted application's `io.reachcommander.subtitle-worker-image` label, pulls it and starts the restricted worker. The worker uses `subtitles-*` release tags in the existing public `ghcr.io/dragosniamtu/reach-commander` package; installation accepts only that fixed repository with a lowercase SHA-256 digest. There is no browser-controlled image reference. Enabling alone does not download models, and the application reports model availability until setup completes.
 
-`download-models` is the explicit network-enabled setup step. It stops the offline worker, downloads the pinned small model and local English-to-Romanian model in a separate temporary container, restarts the offline worker and checks readiness. The setup container mounts only `/opt/reachcommander/subtitles/models`. It cannot read media sources, the subtitle mailbox or account data. An interrupted or failed download can be retried with the same command. `status` reports worker health and whether the English and Romanian models are ready.
+`download-models` is the explicit network-enabled setup step. It stops the offline worker, downloads the pinned small model and local English-to-Romanian model in a separate temporary container, restarts the offline worker and checks readiness. The setup container mounts only `/opt/reachcommander/subtitles/models`. It cannot read media sources, the subtitle mailbox or account data. An interrupted or failed download can be retried with the same command. `status` reports worker health and availability for both Whisper models and Romanian translation.
 
 The running worker has no network, no Docker socket, no root privileges and a read-only container filesystem. It receives read-only copies of the exact configured media-source mappings. Its model cache and mailbox live under `/opt/reachcommander/subtitles`, outside the application's `/opt/reachcommander/data` authentication tree. Only the API writes completed `.en.srt` and optional `.ro.srt` files beside the selected video. The source must already permit writes; enabling subtitles never changes source permissions. In the application, select a video in a writable source and choose **Generate AI subtitles**. Existing neighboring subtitle files are preserved.
 

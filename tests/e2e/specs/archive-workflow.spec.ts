@@ -39,9 +39,12 @@ test('extracts one selected archive entry into the captured opposite folder', as
   await expect(dialog).toContainText('Downloads:/nested.zip!/Family/2025');
   await expect(dialog).toContainText('Media:/Extracted');
   await expect(dialog).toContainText('photo.txt');
-  await dialog.getByRole('button', { name: 'Extract', exact: true }).click();
+  await expect(dialog.getByRole('button', { name: 'Extract', exact: true })).toBeFocused();
+  await page.keyboard.press('Enter');
   await expect(dialog).toContainText('Extraction completed', { timeout: 15_000 });
-  await dialog.getByRole('button', { name: 'Close', exact: true }).click();
+  await expect(dialog.getByRole('button', { name: 'OK', exact: true })).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(dialog).toBeHidden();
 
   await expect(right.locator('tr[data-path="/Extracted/photo.txt"]')).toBeVisible();
 });
@@ -57,7 +60,7 @@ test('extracts a focused unopened archive without adding a wrapper directory', a
   await expect(dialog).toContainText('Media:/Whole');
   await dialog.getByRole('button', { name: 'Extract', exact: true }).click();
   await expect(dialog).toContainText('Extraction completed', { timeout: 15_000 });
-  await dialog.getByRole('button', { name: 'Close', exact: true }).click();
+  await dialog.getByRole('button', { name: 'OK', exact: true }).click();
 
   await expect(right.locator('tr[data-path="/Whole/root.txt"]')).toBeVisible();
   await expect(right.locator('tr[data-path="/Whole/Family"]')).toBeVisible();
@@ -72,6 +75,7 @@ test('blocks destination conflicts without exposing partial final names', async 
 
   const dialog = page.getByRole('dialog', { name: 'Extract archive' });
   await expect(dialog).toContainText('Extraction is blocked');
+  await expect(dialog.locator('.issues li').first()).toBeFocused();
   await expect(dialog.getByRole('button', { name: 'Extract', exact: true })).toBeDisabled();
   const listing = await request.get('/api/files?sourceId=media&path=%2FConflicts');
   expect(listing.ok()).toBe(true);

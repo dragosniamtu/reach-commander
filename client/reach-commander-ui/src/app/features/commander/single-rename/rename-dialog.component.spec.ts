@@ -80,9 +80,7 @@ describe('RenameDialogComponent', () => {
     ) as HTMLInputElement;
     input.value = '[N]-literal.txt';
     input.dispatchEvent(new Event('input'));
-    fixture.componentInstance.handleKeydown(
-      new KeyboardEvent('keydown', { key: 'Enter' }),
-    );
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
 
     expect(fakeStore.setName).toHaveBeenCalledWith('[N]-literal.txt');
     expect(fakeStore.execute).toHaveBeenCalledOnce();

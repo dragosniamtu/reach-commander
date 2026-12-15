@@ -408,7 +408,7 @@ public sealed class SubtitleJobTests : IDisposable
         var options = Options.Create(new SubtitleGenerationOptions());
         var store = new SubtitleJobStore(paths, options);
         var interrupted = await store.EnqueueAsync(new("media", "/first.mkv"), default);
-        var queued = await store.EnqueueAsync(new("media", "/second.mkv"), default);
+        var queued = await store.EnqueueAsync(new("media", "/second.mkv", TranscriptionModel: "medium"), default);
         await store.TakeNextAsync(default);
         await store.UpdateAsync(interrupted.JobId, status => status with
         {
@@ -418,7 +418,10 @@ public sealed class SubtitleJobTests : IDisposable
         await restarted.RecoverAsync(default);
         Assert.Equal(SubtitleJobPhase.Interrupted, (await restarted.GetAsync(interrupted.JobId, default)).Phase);
         Assert.Equal(SubtitleFilePhase.Cancelled, Assert.Single((await restarted.GetAsync(interrupted.JobId, default)).Files).Phase);
-        Assert.Equal(queued.JobId, (await restarted.TakeNextAsync(default))!.Status.JobId);
+        var next = (await restarted.TakeNextAsync(default))!;
+        Assert.Equal(queued.JobId, next.Status.JobId);
+        Assert.Equal("medium", next.Request.TranscriptionModel);
+        Assert.Equal("medium", next.Status.TranscriptionModel);
     }
 
     [Fact]
@@ -548,7 +551,7 @@ public sealed class SubtitleJobTests : IDisposable
             if (count >= 2) ReapedAfterStartup.TrySetResult();
             return Task.CompletedTask;
         }
-        public async Task<SubtitleEngineResult> GenerateAsync(SubtitleVideo video, bool romanian,
+        public async Task<SubtitleEngineResult> GenerateAsync(SubtitleVideo video, bool romanian, string transcriptionModel,
             Func<SubtitleEngineProgress, Task> progress, CancellationToken token)
         {
             Paths.Add(video.LogicalPath);
@@ -580,11 +583,11 @@ public sealed class SubtitleJobTests : IDisposable
         public bool AlreadyGenerated { get; set; }
         public List<(bool English, bool Romanian)> Installed { get; } = [];
         public Task RecoverAsync(CancellationToken token) => Task.CompletedTask;
-        public Task<bool> IsAlreadyGeneratedAsync(SubtitleVideo video, bool english, bool romanian, CancellationToken token) => Task.FromResult(AlreadyGenerated);
-        public Task InstallAsync(SubtitleVideo video, bool english, bool romanian, SubtitleEngineResult result, CancellationToken token)
+        public Task<bool> IsAlreadyGeneratedAsync(SubtitleVideo video, SubtitleOutputSettings settings, CancellationToken token) => Task.FromResult(AlreadyGenerated);
+        public Task InstallAsync(SubtitleVideo video, SubtitleOutputSettings settings, SubtitleEngineResult result, CancellationToken token)
         {
             token.ThrowIfCancellationRequested();
-            Installed.Add((english, romanian));
+            Installed.Add((settings.English, settings.Romanian));
             return Task.CompletedTask;
         }
     }

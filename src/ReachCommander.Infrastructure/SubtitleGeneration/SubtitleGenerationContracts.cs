@@ -9,16 +9,18 @@ internal sealed record SubtitleEngineProgress(string Stage, int Percent);
 
 internal interface ISubtitleEngine
 {
-    Task<SubtitleEngineResult> GenerateAsync(SubtitleVideo video, bool romanian,
+    Task<SubtitleEngineResult> GenerateAsync(SubtitleVideo video, bool romanian, string transcriptionModel,
         Func<SubtitleEngineProgress, Task> progress, CancellationToken cancellationToken);
     Task CancelAbandonedAsync(CancellationToken cancellationToken);
 }
 
+internal sealed record SubtitleOutputSettings(bool English, bool Romanian, string TranscriptionModel = "small");
+
 internal interface ISubtitleInstaller
 {
-    Task<bool> IsAlreadyGeneratedAsync(SubtitleVideo video, bool english, bool romanian,
+    Task<bool> IsAlreadyGeneratedAsync(SubtitleVideo video, SubtitleOutputSettings settings,
         CancellationToken cancellationToken);
-    Task InstallAsync(SubtitleVideo video, bool english, bool romanian, SubtitleEngineResult result,
+    Task InstallAsync(SubtitleVideo video, SubtitleOutputSettings settings, SubtitleEngineResult result,
         CancellationToken cancellationToken);
     Task RecoverAsync(CancellationToken cancellationToken);
 }

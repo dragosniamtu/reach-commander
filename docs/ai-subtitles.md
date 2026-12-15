@@ -4,9 +4,18 @@ To fix an existing subtitle's encoding and timing while keeping its text in any
 language, use [Repair subtitles](subtitle-repair.md). Automatic repair uses the
 local CPU worker without requiring Whisper or translation model downloads.
 
-Select one or more videos in ReachCommander, choose **Menu → Subtitles → Generate Subtitles**, leave English checked and optionally check Romanian, then choose **Generate**. At least one language is required. For multiple videos, the dialog lists every selected file in the displayed order. The same language and skip-existing choices apply to all files, and one server job processes them one at a time. Unselected videos are not included. The job continues when the dialog or browser closes; progress and per-file results are available under **Menu → Subtitles → Subtitle jobs**.
+Select one or more videos in ReachCommander, choose **Menu → Subtitles → Generate Subtitles**, leave English checked and optionally check Romanian, then choose **Generate**. At least one language is required. For multiple videos, the dialog lists every selected file in the displayed order. One server job processes all selected files in order using the same model, languages and skip settings. Unselected videos are not included. The job continues when the dialog or browser closes; progress and per-file results are available under **Menu → Subtitles → Subtitle jobs**.
 
 You can also select one folder to recursively discover MKV, MP4, AVI, MOV, M4V and WebM files. Both folder and selected-file jobs continue after individual failures. Select video files together, or one folder separately. Cancel stops the active worker process tree and cancels the remaining files; interruption does not install partially generated subtitles.
+
+### Choosing a transcription model
+
+Each time you open **Generate Subtitles**, the **Transcription model** list starts
+on **Whisper Small**. Select **Whisper Medium** for a slower pass that may improve
+recognition. The choice applies to the whole job, including folders, and appears
+in **Subtitle jobs** after a reload or restart. Both models run locally on the CPU
+and use the same Romanian translator. If Medium is unavailable, install it and
+select **Recheck availability**, or choose Small to continue.
 
 | Selection | Output for `Movie.mkv` |
 | --- | --- |
@@ -14,7 +23,7 @@ You can also select one folder to recursively discover MKV, MP4, AVI, MOV, M4V a
 | English + Romanian | `Movie.srt`, `Movie.ro.srt` |
 | Romanian only | `Movie.srt` (Romanian) |
 
-The API validates every requested output before preserving existing associated SRT, ASS, SSA and VTT files under unique `.existing-YYYYMMDD-NNN.ext.bak` names and installing the new files. Embedded subtitles and videos are untouched. Ambiguous sidecar ownership fails safely. Successful videos can be skipped on rerun while their video fingerprint, requested languages, and installed output hashes still match.
+The API validates every requested output before preserving existing associated SRT, ASS, SSA and VTT files under unique `.existing-YYYYMMDD-NNN.ext.bak` names and installing the new files. Embedded subtitles and videos are untouched. Ambiguous sidecar ownership fails safely. The skip check compares the video fingerprint, transcription model, languages and output hashes. Earlier releases used Small, so their successful jobs still count as Small. Switching models in either direction regenerates subtitles and backs up the old files.
 
 Generation uses Whisper word timestamps to set both the beginning and end of each
 caption. Each displayed caption gets up to one extra second of reading time, ending
@@ -35,7 +44,21 @@ sudo reachcommander subtitles status
 sudo reachcommander doctor
 ```
 
-The worker uses Whisper small/INT8, two CPU threads and a 6 GB memory limit. No GPU, subscription or API key is required. Enable uses the immutable worker image recorded by the installed application; both images are published in the existing public GHCR package using separate application and `subtitles-*` tags. The installer manages the private mailbox/model cache and mirrors existing source mappings into the worker read-only. Only configured writable sources permit the API to install subtitles.
+The standard setup keeps Small and the Romanian translator. To add
+[Whisper Medium](https://huggingface.co/Systran/faster-whisper-medium/tree/main)
+(about 1.53 GB extra), finish any active subtitle jobs first. Use the updated
+installer and matching worker, then run the following once.
+
+```bash
+sudo reachcommander subtitles download-models --medium
+sudo reachcommander subtitles status
+```
+
+If the host command rejects `--medium`, refresh the verified installer using
+your saved configuration. Updating only the application image leaves the host
+command unchanged.
+
+Both Whisper models use INT8, two CPU threads and a 6 GB memory limit. No GPU, subscription or API key is required. Enable uses the immutable worker image recorded by the installed application; both images are published in the existing public GHCR package using separate application and `subtitles-*` tags. The installer manages the private mailbox/model cache and mirrors existing source mappings into the worker read-only. Only configured writable sources permit the API to install subtitles.
 
 Models and jobs survive normal updates and disable/enable cycles. Source changes regenerate both services' mappings. Disable subtitles before deliberately downgrading to an older application image without worker support. `sudo reachcommander subtitles disable` stops generation without deleting models or sidecars. See the Ubuntu guide for recovery and retained-data details. The macOS bootstrap and manual deployments use the source-build instructions below; the new host manager targets Ubuntu.
 
@@ -69,6 +92,12 @@ The optional `compose.subtitles.yaml` overlay adds a Python worker. The base app
 
    ```bash
    docker compose -f compose.yaml -f compose.subtitles.yaml run --rm subtitle-model-download --models /models
+   ```
+
+   To include Medium with Small and Romanian, use this download command instead.
+
+   ```bash
+   docker compose -f compose.yaml -f compose.subtitles.yaml run --rm subtitle-model-download --romanian --medium
    ```
 
 4. Start the application and worker:
@@ -120,6 +149,11 @@ SRT output is UTF-8 with ordered, non-overlapping, nonempty cues and at most two
 
 ## Mailbox v1
 
+Small keeps the original v1 message shape. The worker adds `"mediumAvailable": true`
+to the heartbeat only when Medium passes verification. The existing
+`englishAvailable` heartbeat flag describes Small. Requests for Medium include
+`"transcriptionModel": "medium"`. A missing model fails the request without substitution.
+
 The API owns durable jobs and installation journals under its existing authentication data root. Only inference messages use the independent shared directory:
 
 * `status.json`: atomic `{ "version": 1, "updatedAt": "<UTC ISO timestamp>", "englishAvailable": true, "romanianAvailable": true }`, refreshed every five seconds. The supervisor validates pinned model files and manifest hashes offline. A fresh heartbeat proves the serving loop is responsive even while model setup is incomplete; the model flags separately control which jobs can start.
@@ -132,7 +166,7 @@ SRT fields are populated only for completion. English is always computed, includ
 
 The supervisor alone publishes terminal results after the child exits and temporary files are cleaned. Terminal results are not reprocessed. The API removes request/result/cancel files after consuming a terminal result and cancels abandoned work during API startup. A worker-only restart may retry an interrupted request safely because it never installs sidecars. The supervisor holds an OS lock and cleans only its strictly named private temporary directories on startup. Do not run multiple API instances against this single-host mailbox.
 
-The authenticated `/api/subtitle-jobs/capabilities` endpoint reports enabled state, worker availability and language readiness without physical paths. The dialog explains disabled/offline/missing-model states and offers Recheck. Heartbeats older than 30 seconds are unavailable; an active job allows 15 additional seconds of worker-loss grace before failing, independent of the six-hour limit for a responsive inference worker. Healthy long-running transcription does not need to emit segment progress to remain alive.
+The authenticated `/api/subtitle-jobs/capabilities` endpoint reports `smallAvailable` and `mediumAvailable` separately from worker and language readiness. Submit `transcriptionModel` as `small` (default when omitted) or `medium` to `POST /api/subtitle-jobs`. The server validates the model before queueing and before each worker request. Job status includes the selected model. The dialog explains disabled/offline/missing-model states and offers Recheck. Heartbeats older than 30 seconds are unavailable; an active job allows 15 additional seconds of worker-loss grace before failing, independent of the six-hour limit for a responsive inference worker. Healthy long-running transcription does not need to emit segment progress to remain alive.
 
 After an API restart, previously running jobs are marked interrupted. Select the same folder again: verified completed files are skipped and unfinished files can be processed. Queued jobs remain queued. Installation journals recover before work resumes. If an original, backup, staged file, video or source mapping changed externally during a transaction, recovery fails closed for that basename and retains the files and private journal for administrator inspection. Stop ReachCommander before inspecting its `subtitle-generation/transactions` state and the matching media directory; do not delete a journal or backup merely to dismiss an error. Ordinary write failures roll back automatically. ReachCommander's mutation locks coordinate its own operations; host processes should not concurrently replace media directories or sidecars during installation.
 
@@ -157,6 +191,7 @@ The selected model revisions are fixed in `worker/subtitles/download_models.py`,
 | Model | Revision | License |
 | --- | --- | --- |
 | [Systran/faster-whisper-small](https://huggingface.co/Systran/faster-whisper-small) | `536b0662742c02347bc0e980a01041f333bce120` | MIT |
+| [Systran/faster-whisper-medium](https://huggingface.co/Systran/faster-whisper-medium/commit/08e178d48790749d25932bbc082711ddcfdfbc4f) | `08e178d48790749d25932bbc082711ddcfdfbc4f` | MIT |
 | [Helsinki-NLP/opus-mt-en-ro](https://huggingface.co/Helsinki-NLP/opus-mt-en-ro) | `96e8fea9e44dae942c2e8a9078dc1615dd871ed9` | Apache-2.0 |
 
 Primary references checked for this implementation: [faster-whisper CPU/int8 and transcription API](https://github.com/SYSTRAN/faster-whisper), [Marian translation model API](https://huggingface.co/docs/transformers/en/model_doc/marian), [Hub revision-pinned downloads](https://huggingface.co/docs/huggingface_hub/en/guides/download), and [PyTorch CPU wheel installation](https://pytorch.org/get-started/previous-versions/). The worker uses direct Marian model/tokenizer classes and local files only. PyTorch's restricted `weights_only` loader reads the pinned upstream Marian checkpoint. Repository model cards are downloaded with the weights. faster-whisper is MIT, Transformers/Hub are Apache-2.0, and PyTorch is BSD-style; consult the installed packages for their full notices and transitive dependency licenses. The Debian FFmpeg package includes its distribution copyright/license documentation in the worker image; this image is distinct from the application's Alpine FFmpeg package.

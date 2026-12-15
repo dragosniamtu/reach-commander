@@ -52,6 +52,22 @@ describe('CommanderPanelComponent archive locations', () => {
     expect(document.activeElement).toBe(fixture.nativeElement.querySelector('.panel'));
   });
 
+  it('does not take focus back from a dialog when folder navigation finishes', async () => {
+    fixture.componentRef.setInput('panel', archivePanel());
+    fixture.detectChanges();
+    let finish!: () => void;
+    const navigation = new Promise<void>((resolve) => { finish = resolve; });
+    store.openEntry.mockReturnValueOnce(navigation);
+    const row = fixture.nativeElement.querySelector('tbody tr:last-child') as HTMLTableRowElement;
+    row.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+    const name = document.createElement('input');
+    fixture.nativeElement.appendChild(name);
+    name.focus();
+    finish();
+    await navigation;
+    expect(document.activeElement).toBe(name);
+  });
+
   it('retains a failed archive tab and exposes a return-to-parent action', () => {
     fixture.componentRef.setInput('panel', archivePanel({
       entries: [],

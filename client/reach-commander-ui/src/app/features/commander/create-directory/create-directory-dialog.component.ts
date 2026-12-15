@@ -59,7 +59,7 @@ export class CreateDirectoryDialogComponent {
     if (event.key === 'Escape') {
       event.preventDefault();
       this.requestClose();
-    } else if (event.key === 'Enter') {
+    } else if (event.key === 'Enter' && event.target instanceof HTMLInputElement && !event.isComposing) {
       event.preventDefault();
       void this.submit();
     }

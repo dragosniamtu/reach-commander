@@ -32,7 +32,7 @@
         </label>
 
         @if (permanentDelete() || !preview.trashAvailable) {
-          <p class="permanent-warning" role="alert">{{ warning }}</p>
+          <p class="permanent-warning" role="alert" tabindex="-1" [appDialogFocus]="!preview.trashAvailable">{{ warning }}</p>
         } @else {
           <p class="recoverable">Items can be restored later from Trash.</p>
         }
@@ -43,9 +43,9 @@
       <footer>
         <button type="button" [disabled]="store.busy()" (click)="cancel()">Cancel</button>
         @if (preview.mode === 'permanent') {
-          <button type="button" class="danger" [disabled]="!confirmationReady()" (click)="confirm()">Delete forever</button>
+          <button type="button" class="danger" [appDialogFocus]="preview.trashAvailable && confirmationReady()" [disabled]="!confirmationReady()" (click)="confirm()">Delete forever</button>
         } @else {
-          <button type="button" class="primary" [disabled]="store.busy()" (click)="confirm()">Move to Trash</button>
+          <button type="button" class="primary" [appDialogFocus]="preview.trashAvailable && !store.busy()" [disabled]="store.busy()" (click)="confirm()">Move to Trash</button>
         }
       </footer>
     } @else {
@@ -54,8 +54,8 @@
         <button type="button" aria-label="Close delete confirmation" (click)="cancel()">×</button>
       </header>
       <div class="dialog-body">
-        @if (store.busy()) { <p id="delete-description" role="status">Checking managed Trash availability…</p> }
-        @if (store.error(); as error) { <p id="delete-description" class="error" role="alert">{{ error }}</p> }
+        @if (store.busy()) { <p id="delete-description" role="status" tabindex="-1" cdkFocusInitial>Checking managed Trash availability…</p> }
+        @if (store.error(); as error) { <p id="delete-description" class="error" role="alert" tabindex="-1" appDialogFocus>{{ error }}</p> }
       </div>
       <footer><button type="button" (click)="cancel()">Cancel</button></footer>
     }

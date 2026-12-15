@@ -17,8 +17,11 @@ test.describe.serial('file operations', () => {
     const confirmation = page.getByTestId('copy-move-dialog');
     await expect(confirmation).toContainText('2 items');
     await expect(confirmation).toContainText('media:/File Ops/Copy Target');
-    await confirmation.getByLabel('Conflict action for alpha.bin').selectOption('createUniqueName');
-    await confirmation.getByRole('button', { name: 'Start', exact: true }).click();
+    const conflict = confirmation.getByLabel('Conflict action for alpha.bin');
+    await expect(conflict).toBeFocused();
+    await conflict.selectOption('createUniqueName');
+    await expect(confirmation.getByRole('button', { name: 'Start', exact: true })).toBeFocused();
+    await page.keyboard.press('Enter');
 
     const progress = page.getByTestId('transfer-progress-dialog');
     await progress.getByRole('button', { name: 'Background', exact: true }).click();
@@ -41,7 +44,8 @@ test.describe.serial('file operations', () => {
     await left.locator('tr[data-path="/File Ops/Move Source/move-me.iso"]').click();
 
     await page.keyboard.press('F6');
-    await page.getByTestId('copy-move-dialog').getByRole('button', { name: 'Start', exact: true }).click();
+    await expect(page.getByTestId('copy-move-dialog').getByRole('button', { name: 'Start' })).toBeFocused();
+    await page.keyboard.press('Enter');
     await finishVisibleTask(page);
 
     await expect(left.getByText('move-me.iso', { exact: true })).toHaveCount(0);
@@ -53,8 +57,9 @@ test.describe.serial('file operations', () => {
     await left.locator('tr[data-path="/File Ops/New Directory"]').dblclick();
     await page.keyboard.press('F7');
     const directoryDialog = page.getByRole('dialog', { name: 'New directory' });
-    await directoryDialog.getByLabel('Directory name').fill('Family');
-    await directoryDialog.getByLabel('Directory name').press('Enter');
+    await expect(directoryDialog.getByLabel('Directory name')).toBeFocused();
+    await page.keyboard.type('Family');
+    await page.keyboard.press('Enter');
     await expect(left.getByText('Family', { exact: true })).toBeVisible();
   });
 
@@ -65,7 +70,8 @@ test.describe.serial('file operations', () => {
     await page.keyboard.press('F8');
     const deletion = page.getByRole('dialog', { name: 'Move to Trash' });
     await expect(deletion).not.toContainText(permanentWarning);
-    await deletion.getByRole('button', { name: 'Move to Trash', exact: true }).click();
+    await expect(deletion.getByRole('button', { name: 'Move to Trash', exact: true })).toBeFocused();
+    await page.keyboard.press('Enter');
     await finishBackgroundTask(page, /Trash .*Open task details/i);
     await expect(left.getByText('photo.jpg', { exact: true })).toHaveCount(0);
     await expect(left.getByText('delete-canary.txt', { exact: true })).toBeVisible();
@@ -140,8 +146,8 @@ async function selectRows(panel: Locator, paths: readonly string[]) {
 
 async function finishVisibleTask(page: Page) {
   const dialog = page.getByTestId('transfer-progress-dialog');
-  await dialog.getByRole('button', { name: 'Close', exact: true }).waitFor({ timeout: 20_000 });
-  await dialog.getByRole('button', { name: 'Close', exact: true }).click();
+  await expect(dialog.getByRole('button', { name: 'OK', exact: true })).toBeFocused({ timeout: 20_000 });
+  await page.keyboard.press('Enter');
   await expect(dialog).toBeHidden();
 }
 

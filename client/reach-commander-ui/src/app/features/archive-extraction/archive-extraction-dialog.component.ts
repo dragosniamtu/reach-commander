@@ -8,17 +8,17 @@ import {
   HostListener,
   ViewChild,
   computed,
-  effect,
   inject,
   output,
 } from '@angular/core';
 import { ArchiveFormat } from '../../core/api/api.models';
 import { ArchiveExtractionStore } from '../../core/state/archive-extraction-store';
+import { DialogFocusDirective } from '../../shared/directives/dialog-focus.directive';
 import { FileSizePipe } from '../../shared/pipes/file-size.pipe';
 
 @Component({
   selector: 'app-archive-extraction-dialog',
-  imports: [A11yModule, FileSizePipe],
+  imports: [A11yModule, DialogFocusDirective, FileSizePipe],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './archive-extraction-dialog.component.html',
   styleUrl: './archive-extraction-dialog.component.scss',
@@ -49,17 +49,8 @@ export class ArchiveExtractionDialogComponent implements AfterViewInit {
   @ViewChild('dialog', { read: ElementRef, static: true })
   private dialog!: ElementRef<HTMLDialogElement>;
 
-  @ViewChild('firstIssue', { read: ElementRef })
-  private firstIssue?: ElementRef<HTMLElement>;
-
   constructor() {
     inject(DestroyRef).onDestroy(() => this.store.close());
-    effect(() => {
-      const state = this.store.state();
-      if (state.phase === 'review' && state.preview?.canExecute === false) {
-        queueMicrotask(() => this.firstIssue?.nativeElement.focus());
-      }
-    });
   }
 
   ngAfterViewInit(): void {

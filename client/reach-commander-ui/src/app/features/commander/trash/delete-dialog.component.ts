@@ -1,5 +1,6 @@
 import { A11yModule } from '@angular/cdk/a11y';
 import { ChangeDetectionStrategy, Component, HostListener, computed, effect, inject, output, signal } from '@angular/core';
+import { DialogFocusDirective } from '../../../shared/directives/dialog-focus.directive';
 import { FileSizePipe } from '../../../shared/pipes/file-size.pipe';
 import { TrashStore } from './trash.store';
 
@@ -8,7 +9,7 @@ export const PERMANENT_DELETE_WARNING =
 
 @Component({
   selector: 'app-delete-dialog',
-  imports: [A11yModule, FileSizePipe],
+  imports: [A11yModule, DialogFocusDirective, FileSizePipe],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './delete-dialog.component.html',
   styleUrl: './delete-dialog.component.scss',

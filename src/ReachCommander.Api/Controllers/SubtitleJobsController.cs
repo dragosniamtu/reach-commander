@@ -27,7 +27,7 @@ public sealed class SubtitleJobsController(ISubtitleGenerationService service) :
     public async Task<ActionResult<SubtitleJobStatus>> Submit(SubtitleJobRequest request, CancellationToken cancellationToken)
     {
         var job = await service.SubmitAsync(new(request.SourceId, request.Path, request.English, request.Romanian,
-            request.SkipExisting, request.Paths), cancellationToken);
+            request.SkipExisting, request.Paths, request.TranscriptionModel), cancellationToken);
         return AcceptedAtAction(nameof(Get), new { jobId = job.JobId }, job);
     }
 
@@ -43,4 +43,5 @@ public sealed class SubtitleJobsController(ISubtitleGenerationService service) :
 public sealed record SubtitleJobRequest(
     [Required, StringLength(128)] string SourceId,
     [Required, StringLength(SubtitleGenerationRequest.MaximumPathLength)] string Path,
-    bool English = true, bool Romanian = false, bool SkipExisting = true, IReadOnlyList<string>? Paths = null);
+    bool English = true, bool Romanian = false, bool SkipExisting = true, IReadOnlyList<string>? Paths = null,
+    string TranscriptionModel = "small");

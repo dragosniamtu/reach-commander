@@ -87,11 +87,13 @@ class ModelReadiness:
                 self.cache.pop(name, None)
             return False
 
-    def snapshot(self):
-        english = self.valid("whisper-small")
-        return english, english and self.valid("marian-en-ro")
+    def snapshot(self) -> tuple[bool, bool, bool]:
+        small = self.valid("whisper-small")
+        medium = self.valid("whisper-medium")
+        romanian = (small or medium) and self.valid("marian-en-ro")
+        return small, romanian, medium
 
 
-def validate_models(models: Path) -> tuple[bool, bool]:
-    """Return (English available, Romanian available), verifying hashes afresh."""
+def validate_models(models: Path) -> tuple[bool, bool, bool]:
+    """Return (Small, Romanian translation, Medium), verifying hashes afresh."""
     return ModelReadiness(models).snapshot()

@@ -2,9 +2,13 @@ import { SourceDto } from '../../core/api/api.models';
 import { PanelSide, PanelState } from '../../core/state/commander.models';
 import { buildVisibleRows } from '../../core/state/file-table.viewmodel';
 
+export type TranscriptionModel = 'small' | 'medium';
+
 export interface SubtitleCapabilities {
   readonly enabled: boolean;
   readonly workerAvailable: boolean;
+  readonly smallAvailable?: boolean;
+  readonly mediumAvailable?: boolean;
   readonly englishAvailable: boolean;
   readonly romanianAvailable: boolean;
   readonly reasonCode: string | null;
@@ -25,6 +29,7 @@ export type SubtitleFilePhase =
 
 export interface SubtitleJobStatus {
   readonly jobId: string;
+  readonly transcriptionModel?: TranscriptionModel;
   readonly sourceId: string;
   readonly path: string;
   readonly english: boolean;
@@ -45,6 +50,7 @@ export interface SubtitleJobStatus {
 
 export interface SubtitleJobRequest {
   readonly sourceId: string;
+  readonly transcriptionModel?: TranscriptionModel;
   readonly path: string;
   readonly paths?: readonly string[];
   readonly english: boolean;

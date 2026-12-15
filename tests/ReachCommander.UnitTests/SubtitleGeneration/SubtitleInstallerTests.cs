@@ -25,13 +25,13 @@ public sealed class SubtitleInstallerTests
         bool english, bool romanian, string primaryText, bool separateRomanian)
     {
         using var fixture = new Fixture("Un film [2026] ș.mkv");
-        await fixture.Installer.InstallAsync(fixture.Video, english, romanian,
+        await fixture.Installer.InstallAsync(fixture.Video, new(english, romanian),
             new(English, romanian ? Romanian : null), default);
 
         Assert.Contains(primaryText, File.ReadAllText(fixture.Sidecar(".srt")));
         Assert.Equal(separateRomanian, File.Exists(fixture.Sidecar(".ro.srt")));
         Assert.Equal("input video", File.ReadAllText(fixture.Video.PhysicalPath));
-        Assert.True(await fixture.Installer.IsAlreadyGeneratedAsync(fixture.Video, english, romanian, default));
+        Assert.True(await fixture.Installer.IsAlreadyGeneratedAsync(fixture.Video, new(english, romanian), default));
     }
 
     [Fact]
@@ -47,7 +47,7 @@ public sealed class SubtitleInstallerTests
         File.WriteAllText(fixture.Sidecar(".en.forced.srt"), "unrelated language video");
         File.WriteAllText(fixture.Sidecar(".extraneous.srt"), "unknown suffix");
 
-        await fixture.Installer.InstallAsync(fixture.Video, true, true, new(English, Romanian), default);
+        await fixture.Installer.InstallAsync(fixture.Video, new(true, true), new(English, Romanian), default);
 
         // Movie.en.srt belongs to the distinct Movie.en.mkv and must be left alone.
         var backups = Directory.GetFiles(fixture.Media, "*.bak");
@@ -65,9 +65,9 @@ public sealed class SubtitleInstallerTests
     {
         using var fixture = new Fixture();
         File.WriteAllText(fixture.Sidecar(".srt"), "original");
-        await fixture.Installer.InstallAsync(fixture.Video, true, false, new(English, null), default);
+        await fixture.Installer.InstallAsync(fixture.Video, new(true, false), new(English, null), default);
         var first = Assert.Single(Directory.GetFiles(fixture.Media, "*.bak"));
-        await fixture.Installer.InstallAsync(fixture.Video, true, false, new(English, null), default);
+        await fixture.Installer.InstallAsync(fixture.Video, new(true, false), new(English, null), default);
 
         Assert.Equal(2, Directory.GetFiles(fixture.Media, "*.bak").Length);
         Assert.Equal("original", File.ReadAllText(first));
@@ -89,7 +89,7 @@ public sealed class SubtitleInstallerTests
         File.WriteAllText(fixture.Sidecar(".ass"), "original ass");
 
         await Assert.ThrowsAsync<SubtitleGenerationException>(() => fixture.Installer.InstallAsync(
-            fixture.Video, true, true, new(English, romanian), default));
+            fixture.Video, new(true, true), new(English, romanian), default));
 
         Assert.Equal("original", File.ReadAllText(fixture.Sidecar(".srt")));
         Assert.Equal("original ass", File.ReadAllText(fixture.Sidecar(".ass")));
@@ -103,7 +103,7 @@ public sealed class SubtitleInstallerTests
         using var fixture = new Fixture();
         File.WriteAllText(fixture.Sidecar(".srt"), "original");
         await Assert.ThrowsAsync<SubtitleGenerationException>(() => fixture.Installer.InstallAsync(
-            fixture.Video, true, false, new(English.Replace("Hello there.", "\ud800"), null), default));
+            fixture.Video, new(true, false), new(English.Replace("Hello there.", "\ud800"), null), default));
         Assert.Equal("original", File.ReadAllText(fixture.Sidecar(".srt")));
     }
 
@@ -114,7 +114,7 @@ public sealed class SubtitleInstallerTests
         File.WriteAllText(fixture.Sidecar(".mp4"), "another video");
         File.WriteAllText(fixture.Sidecar(".srt"), "original");
         await Assert.ThrowsAsync<SubtitleGenerationException>(() => fixture.Installer.InstallAsync(
-            fixture.Video, true, false, new(English, null), default));
+            fixture.Video, new(true, false), new(English, null), default));
         Assert.Equal("original", File.ReadAllText(fixture.Sidecar(".srt")));
     }
 
@@ -125,7 +125,7 @@ public sealed class SubtitleInstallerTests
         File.WriteAllText(fixture.Sidecar(".ro.mkv"), "another video");
         File.WriteAllText(fixture.Sidecar(".srt"), "original");
         await Assert.ThrowsAsync<SubtitleGenerationException>(() => fixture.Installer.InstallAsync(
-            fixture.Video, true, true, new(English, Romanian), default));
+            fixture.Video, new(true, true), new(English, Romanian), default));
         Assert.Equal("original", File.ReadAllText(fixture.Sidecar(".srt")));
         Assert.False(File.Exists(fixture.Sidecar(".ro.srt")));
     }
@@ -138,7 +138,7 @@ public sealed class SubtitleInstallerTests
         using var fixture = new Fixture();
         File.WriteAllText(fixture.Sidecar(otherVideo), "another video");
         File.WriteAllText(fixture.Sidecar(".en.srt"), "other video's subtitle");
-        await fixture.Installer.InstallAsync(fixture.Video, true, false, new(English, null), default);
+        await fixture.Installer.InstallAsync(fixture.Video, new(true, false), new(English, null), default);
         Assert.Equal("other video's subtitle", File.ReadAllText(fixture.Sidecar(".en.srt")));
         Assert.Empty(Directory.GetFiles(fixture.Media, "*.bak"));
     }
@@ -151,7 +151,7 @@ public sealed class SubtitleInstallerTests
     {
         using var fixture = new Fixture();
         File.WriteAllText(fixture.Sidecar($".{language}.sdh.srt"), "original");
-        await fixture.Installer.InstallAsync(fixture.Video, true, false, new(English, null), default);
+        await fixture.Installer.InstallAsync(fixture.Video, new(true, false), new(English, null), default);
         Assert.Equal("original", File.ReadAllText(Assert.Single(Directory.GetFiles(fixture.Media, "*.bak"))));
     }
 
@@ -170,7 +170,7 @@ public sealed class SubtitleInstallerTests
     {
         using var fixture = new Fixture();
         File.WriteAllText(fixture.Sidecar($".{language}.sdh.vtt"), "original");
-        await fixture.Installer.InstallAsync(fixture.Video, true, false, new(English, null), default);
+        await fixture.Installer.InstallAsync(fixture.Video, new(true, false), new(English, null), default);
         Assert.Equal("original", File.ReadAllText(Assert.Single(Directory.GetFiles(fixture.Media, "*.bak"))));
     }
 
@@ -181,7 +181,7 @@ public sealed class SubtitleInstallerTests
         File.WriteAllText(fixture.Sidecar(".srt"), "original");
         var installer = fixture.CreateInstaller(minimumFreeBytes: long.MaxValue / 2);
         var error = await Assert.ThrowsAsync<SubtitleGenerationException>(() => installer.InstallAsync(
-            fixture.Video, true, false, new(English, null), default));
+            fixture.Video, new(true, false), new(English, null), default));
         Assert.Equal("subtitle_insufficient_space", error.Code);
         Assert.Equal("original", File.ReadAllText(fixture.Sidecar(".srt")));
         Assert.Empty(Directory.GetFiles(fixture.Media, "*.partial"));
@@ -195,7 +195,7 @@ public sealed class SubtitleInstallerTests
         await using var lease = await fixture.MutationLock.AcquireAsync("media", "/", default);
         using var cancellation = new CancellationTokenSource(TimeSpan.FromMilliseconds(100));
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => fixture.Installer.InstallAsync(
-            fixture.Video, true, false, new(English, null), cancellation.Token));
+            fixture.Video, new(true, false), new(English, null), cancellation.Token));
         Assert.Equal("original", File.ReadAllText(fixture.Sidecar(".srt")));
         Assert.Empty(Directory.GetFiles(fixture.Media, "*.partial"));
     }
@@ -224,26 +224,45 @@ public sealed class SubtitleInstallerTests
         using var fixture = new Fixture();
         fixture.Catalog.Source = fixture.Catalog.Source with { IsReadOnly = true };
         await Assert.ThrowsAsync<SubtitleGenerationException>(() => fixture.Installer.InstallAsync(
-            fixture.Video, true, false, new(English, null), default));
+            fixture.Video, new(true, false), new(English, null), default));
         fixture.Catalog.Source = fixture.Catalog.Source with { IsReadOnly = false };
         await File.AppendAllTextAsync(fixture.Video.PhysicalPath, "changed");
         await Assert.ThrowsAsync<SubtitleGenerationException>(() => fixture.Installer.InstallAsync(
-            fixture.Video, true, false, new(English, null), default));
+            fixture.Video, new(true, false), new(English, null), default));
         Assert.False(File.Exists(fixture.Sidecar(".srt")));
+    }
+
+    [Fact]
+    public async Task Legacy_receipts_are_small_and_changing_models_requires_regeneration()
+    {
+        using var fixture = new Fixture();
+        await fixture.Installer.InstallAsync(fixture.Video, new(true, false), new(English, null), default);
+        var path = Assert.Single(Directory.GetFiles(Path.Combine(fixture.Data, "subtitle-generation", "receipts"), "*.json"));
+        var legacy = JsonNode.Parse(File.ReadAllText(path))!.AsObject();
+        legacy.Remove("transcriptionModel");
+        File.WriteAllText(path, legacy.ToJsonString());
+
+        var restarted = fixture.CreateInstaller();
+        Assert.True(await restarted.IsAlreadyGeneratedAsync(fixture.Video, new(true, false, "small"), default));
+        Assert.False(await restarted.IsAlreadyGeneratedAsync(fixture.Video, new(true, false, "medium"), default));
+        await restarted.InstallAsync(fixture.Video, new(true, false, "medium"), new(English, null), default);
+        Assert.Single(Directory.GetFiles(fixture.Media, "*.bak"));
+        Assert.True(await restarted.IsAlreadyGeneratedAsync(fixture.Video, new(true, false, "medium"), default));
+        Assert.False(await restarted.IsAlreadyGeneratedAsync(fixture.Video, new(true, false, "small"), default));
     }
 
     [Fact]
     public async Task Receipts_require_current_output_hashes_languages_and_source_identity()
     {
         using var fixture = new Fixture();
-        await fixture.Installer.InstallAsync(fixture.Video, true, false, new(English, null), default);
-        Assert.True(await fixture.CreateInstaller().IsAlreadyGeneratedAsync(fixture.Video, true, false, default));
-        Assert.False(await fixture.Installer.IsAlreadyGeneratedAsync(fixture.Video, false, true, default));
+        await fixture.Installer.InstallAsync(fixture.Video, new(true, false), new(English, null), default);
+        Assert.True(await fixture.CreateInstaller().IsAlreadyGeneratedAsync(fixture.Video, new(true, false), default));
+        Assert.False(await fixture.Installer.IsAlreadyGeneratedAsync(fixture.Video, new(false, true), default));
         File.WriteAllText(fixture.Sidecar(".srt"), "user edit");
-        Assert.False(await fixture.Installer.IsAlreadyGeneratedAsync(fixture.Video, true, false, default));
-        await fixture.Installer.InstallAsync(fixture.Video, true, false, new(English, null), default);
+        Assert.False(await fixture.Installer.IsAlreadyGeneratedAsync(fixture.Video, new(true, false), default));
+        await fixture.Installer.InstallAsync(fixture.Video, new(true, false), new(English, null), default);
         fixture.Catalog.Source = fixture.Catalog.Source with { RootPath = fixture.Data };
-        Assert.False(await fixture.Installer.IsAlreadyGeneratedAsync(fixture.Video, true, false, default));
+        Assert.False(await fixture.Installer.IsAlreadyGeneratedAsync(fixture.Video, new(true, false), default));
     }
 
     [Fact]
@@ -259,7 +278,7 @@ public sealed class SubtitleInstallerTests
         }));
 
         var error = await Assert.ThrowsAsync<SubtitleGenerationException>(() => installer.InstallAsync(
-            fixture.Video, true, true, new(English, Romanian), default));
+            fixture.Video, new(true, true), new(English, Romanian), default));
 
         Assert.Equal("subtitle_install_failed", error.Code);
         Assert.Equal("original English", File.ReadAllText(fixture.Sidecar(".srt")));
@@ -285,7 +304,7 @@ public sealed class SubtitleInstallerTests
             if (count == interruptedMove) throw new SimulatedProcessTermination();
         }));
         await Assert.ThrowsAsync<SimulatedProcessTermination>(() => installer.InstallAsync(
-            fixture.Video, true, true, new(English, Romanian), default));
+            fixture.Video, new(true, true), new(English, Romanian), default));
         Assert.Single(fixture.Journals);
 
         await fixture.CreateInstaller().RecoverAsync(default);
@@ -296,7 +315,7 @@ public sealed class SubtitleInstallerTests
         Assert.Empty(Directory.GetFiles(fixture.Media, "*.bak"));
         Assert.Empty(Directory.GetFiles(fixture.Media, "*.partial"));
         Assert.Empty(fixture.Journals);
-        Assert.False(await fixture.Installer.IsAlreadyGeneratedAsync(fixture.Video, true, true, default));
+        Assert.False(await fixture.Installer.IsAlreadyGeneratedAsync(fixture.Video, new(true, true), default));
     }
 
     [Fact]
@@ -309,7 +328,7 @@ public sealed class SubtitleInstallerTests
             if (path.EndsWith(".json", StringComparison.Ordinal)) throw new SimulatedProcessTermination();
         }));
         await Assert.ThrowsAsync<SimulatedProcessTermination>(() => installer.InstallAsync(
-            fixture.Video, true, false, new(English, null), default));
+            fixture.Video, new(true, false, "medium"), new(English, null), default));
         Assert.Single(fixture.Journals);
 
         var restarted = fixture.CreateInstaller();
@@ -317,7 +336,7 @@ public sealed class SubtitleInstallerTests
 
         Assert.Contains("Hello there.", File.ReadAllText(fixture.Sidecar(".srt")));
         Assert.Equal("original", File.ReadAllText(Assert.Single(Directory.GetFiles(fixture.Media, "*.bak"))));
-        Assert.True(await restarted.IsAlreadyGeneratedAsync(fixture.Video, true, false, default));
+        Assert.True(await restarted.IsAlreadyGeneratedAsync(fixture.Video, new(true, false, "medium"), default));
         Assert.Empty(fixture.Journals);
     }
 
@@ -331,7 +350,7 @@ public sealed class SubtitleInstallerTests
             if (count == 2) throw new SimulatedProcessTermination();
         }));
         await Assert.ThrowsAsync<SimulatedProcessTermination>(() => installer.InstallAsync(
-            fixture.Video, true, false, new(English, null), default));
+            fixture.Video, new(true, false), new(English, null), default));
         File.WriteAllText(fixture.Sidecar(".srt"), "user edited this after interruption");
         var restarted = fixture.CreateInstaller();
 
@@ -341,10 +360,10 @@ public sealed class SubtitleInstallerTests
         Assert.Equal("user edited this after interruption", File.ReadAllText(fixture.Sidecar(".srt")));
         Assert.Equal("original", File.ReadAllText(Assert.Single(Directory.GetFiles(fixture.Media, "*.bak"))));
         var blocked = await Assert.ThrowsAsync<SubtitleGenerationException>(() => restarted.InstallAsync(
-            fixture.Video, true, false, new(English, null), default));
+            fixture.Video, new(true, false), new(English, null), default));
         Assert.Equal("subtitle_recovery_required", blocked.Code);
         var other = fixture.AddVideo("Other.mkv");
-        await restarted.InstallAsync(other, true, false, new(English, null), default);
+        await restarted.InstallAsync(other, new(true, false), new(English, null), default);
         Assert.Contains("Hello there.", File.ReadAllText(Path.Combine(fixture.Media, "Other.srt")));
     }
 
@@ -358,13 +377,13 @@ public sealed class SubtitleInstallerTests
             if (count == 2) throw new SimulatedProcessTermination();
         }));
         await Assert.ThrowsAsync<SimulatedProcessTermination>(() => installer.InstallAsync(
-            fixture.Video, true, false, new(English, null), default));
+            fixture.Video, new(true, false), new(English, null), default));
         var renamedPath = fixture.Sidecar(".mp4");
         File.Move(fixture.Video.PhysicalPath, renamedPath);
         var renamed = fixture.Video with { LogicalPath = "/Movie.mp4", PhysicalPath = renamedPath };
 
         var error = await Assert.ThrowsAsync<SubtitleGenerationException>(() => fixture.CreateInstaller().InstallAsync(
-            renamed, true, false, new(English, null), default));
+            renamed, new(true, false), new(English, null), default));
 
         Assert.Equal("subtitle_recovery_required", error.Code);
         Assert.Single(fixture.Journals);
@@ -381,7 +400,7 @@ public sealed class SubtitleInstallerTests
             if (count is 2 or 3) throw new IOException("Publish and immediate restore both fail.");
         }));
         var error = await Assert.ThrowsAsync<SubtitleGenerationException>(() => installer.InstallAsync(
-            fixture.Video, true, false, new(English, null), default));
+            fixture.Video, new(true, false), new(English, null), default));
         Assert.Equal("subtitle_recovery_required", error.Code);
         Assert.False(File.Exists(fixture.Sidecar(".srt")));
 
@@ -398,7 +417,7 @@ public sealed class SubtitleInstallerTests
         File.WriteAllText(fixture.Sidecar(".srt"), "original");
         var installer = fixture.CreateInstaller(new ScriptedOperations(afterMove: (_, _, _) => throw new SimulatedProcessTermination()));
         await Assert.ThrowsAsync<SimulatedProcessTermination>(() => installer.InstallAsync(
-            fixture.Video, true, false, new(English, null), default));
+            fixture.Video, new(true, false), new(English, null), default));
         File.WriteAllText(Assert.Single(fixture.Journals), "{\"version\":1}");
 
         await fixture.CreateInstaller().RecoverAsync(default);
@@ -406,7 +425,7 @@ public sealed class SubtitleInstallerTests
         Assert.Single(fixture.Journals);
         Assert.Equal("original", File.ReadAllText(Assert.Single(Directory.GetFiles(fixture.Media, "*.bak"))));
         var other = fixture.AddVideo("Other.mkv");
-        await fixture.CreateInstaller().InstallAsync(other, true, false, new(English, null), default);
+        await fixture.CreateInstaller().InstallAsync(other, new(true, false), new(English, null), default);
     }
 
     [Theory]
@@ -419,7 +438,7 @@ public sealed class SubtitleInstallerTests
         File.WriteAllText(fixture.Sidecar(".srt"), "original");
         var installer = fixture.CreateInstaller(new ScriptedOperations(afterMove: (_, _, _) => throw new SimulatedProcessTermination()));
         await Assert.ThrowsAsync<SimulatedProcessTermination>(() => installer.InstallAsync(
-            fixture.Video, true, false, new(English, null), default));
+            fixture.Video, new(true, false), new(English, null), default));
         var path = Assert.Single(fixture.Journals);
         var document = JsonNode.Parse(File.ReadAllText(path))!;
         document[field] = null;
@@ -442,7 +461,7 @@ public sealed class SubtitleInstallerTests
             if (count == 1) cancellation.Cancel();
         }));
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => installer.InstallAsync(
-            fixture.Video, true, true, new(English, Romanian), cancellation.Token));
+            fixture.Video, new(true, true), new(English, Romanian), cancellation.Token));
         Assert.Equal("original", File.ReadAllText(fixture.Sidecar(".srt")));
         Assert.Empty(fixture.Journals);
         Assert.Empty(Directory.GetFiles(fixture.Media, "*.partial"));
@@ -458,7 +477,7 @@ public sealed class SubtitleInstallerTests
             if (count == 1) File.WriteAllText(destination, "someone else's file");
         }));
         await Assert.ThrowsAsync<SubtitleGenerationException>(() => installer.InstallAsync(
-            fixture.Video, true, false, new(English, null), default));
+            fixture.Video, new(true, false), new(English, null), default));
         Assert.Equal("original", File.ReadAllText(fixture.Sidecar(".srt")));
         Assert.Equal("someone else's file", File.ReadAllText(Assert.Single(Directory.GetFiles(fixture.Media, "*.bak"))));
     }
@@ -474,7 +493,7 @@ public sealed class SubtitleInstallerTests
         try { File.CreateSymbolicLink(fixture.Sidecar(suffix), target); }
         catch (UnauthorizedAccessException) when (OperatingSystem.IsWindows()) { return; }
         await Assert.ThrowsAsync<SubtitleGenerationException>(() => fixture.Installer.InstallAsync(
-            fixture.Video, true, false, new(English, null), default));
+            fixture.Video, new(true, false), new(English, null), default));
         Assert.Equal("do not modify", File.ReadAllText(target));
         Assert.NotNull(new FileInfo(fixture.Sidecar(suffix)).LinkTarget);
         Assert.Empty(Directory.GetFiles(fixture.Media, "*.bak"));
@@ -489,7 +508,7 @@ public sealed class SubtitleInstallerTests
         catch (UnauthorizedAccessException) when (OperatingSystem.IsWindows()) { return; }
         var linked = fixture.Video with { LogicalPath = "/Linked.mkv" };
         await Assert.ThrowsAsync<SubtitleGenerationException>(() => fixture.Installer.InstallAsync(
-            linked, true, false, new(English, null), default));
+            linked, new(true, false), new(English, null), default));
         Assert.False(File.Exists(fixture.Sidecar(".srt")));
     }
 
@@ -506,11 +525,11 @@ public sealed class SubtitleInstallerTests
 
         if (cancelled)
             await Assert.ThrowsAnyAsync<OperationCanceledException>(() => installer.InstallAsync(
-                fixture.Video, true, false, new(English, null), default));
+                fixture.Video, new(true, false), new(English, null), default));
         else
         {
             var error = await Assert.ThrowsAsync<SubtitleGenerationException>(() => installer.InstallAsync(
-                fixture.Video, true, false, new(English, null), default));
+                fixture.Video, new(true, false), new(English, null), default));
             Assert.Equal("subtitle_install_failed", error.Code);
         }
 

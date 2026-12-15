@@ -19,6 +19,14 @@
       @if (store.readinessMessage(); as message) {
         <section class="readiness" role="status" aria-live="polite">
           <p>{{ message }}</p>
+          @if (
+            store.dialog() === 'configure' &&
+            store.serviceReady() &&
+            store.transcriptionModel() === 'medium' &&
+            !store.modelAvailable()
+          ) {
+            <code>sudo reachcommander subtitles download-models --medium</code>
+          }
           <button
             type="button"
             data-testid="subtitle-recheck"
@@ -48,6 +56,28 @@
           </ol>
           <p class="hint">Videos are processed one at a time, in the order shown.</p>
         }
+        <div class="job-picker">
+          <label for="transcription-model">Transcription model</label>
+          <select
+            id="transcription-model"
+            [value]="store.transcriptionModel()"
+            [disabled]="store.submitting()"
+            (change)="setTranscriptionModel($event)"
+            aria-describedby="transcription-hint"
+          >
+            <option value="small">Whisper Small (default)</option>
+            <option value="medium">
+              Whisper Medium{{
+                store.serviceReady() && !store.capabilities()?.mediumAvailable
+                  ? ' (setup required)'
+                  : ''
+              }}
+            </option>
+          </select>
+          <p id="transcription-hint" class="hint">
+            Small is faster. Medium may improve accuracy and takes longer on the CPU.
+          </p>
+        </div>
         <fieldset [disabled]="store.submitting()">
           <legend>Subtitle languages</legend>
           <label
@@ -87,7 +117,8 @@
         <p class="hint">
           Save subtitles beside each video. Folders include subfolders.
           @if (store.skipExisting()) {
-            Successfully processed videos are skipped. Uncheck to regenerate them.
+            Skip videos processed with the same model and languages. Changing either regenerates
+            subtitles and backs up the originals.
           } @else {
             Regenerate selected videos, including previous successes. Existing subtitles are backed
             up.
@@ -124,7 +155,8 @@
           <section class="progress-state" aria-label="Subtitle progress" aria-live="polite">
             <p>
               <strong>{{ label(job.phase) }}</strong> · {{ job.english ? 'English' : ''
-              }}{{ job.english && job.romanian ? ' + ' : '' }}{{ job.romanian ? 'Romanian' : '' }}
+              }}{{ job.english && job.romanian ? ' + ' : '' }}{{ job.romanian ? 'Romanian' : '' }} ·
+              Whisper {{ job.transcriptionModel === 'medium' ? 'Medium' : 'Small' }}
             </p>
             @if (job.currentPath) {
               <code class="path">{{ job.currentPath }}</code>

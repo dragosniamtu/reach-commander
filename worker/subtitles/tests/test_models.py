@@ -19,7 +19,7 @@ class ModelSetupTests(unittest.TestCase):
         def fake_download(**kwargs):
             calls.append(kwargs)
             target = Path(kwargs["local_dir"])
-            target.mkdir()
+            target.mkdir(exist_ok=True)
             for name in kwargs["allow_patterns"]:
                 (target / name).write_bytes(b"test-model-fixture")
         with tempfile.TemporaryDirectory() as temporary, \
@@ -29,6 +29,10 @@ class ModelSetupTests(unittest.TestCase):
             target = Path(temporary)
             download_models.download(target, romanian=True)
             self.assertEqual(len(calls), 2)
+            self.assertFalse((target / "whisper-medium").exists())
+            download_models.download(target, medium=True)
+            self.assertEqual([call["repo_id"] for call in calls[2:]],
+                             ["Systran/faster-whisper-small", "Systran/faster-whisper-medium"])
             for directory, model in download_models.MODELS.items():
                 self.assertRegex(model["revision"], "^[a-f0-9]{40}$")
                 manifest = json.loads((target / directory / "download-manifest.json").read_text())

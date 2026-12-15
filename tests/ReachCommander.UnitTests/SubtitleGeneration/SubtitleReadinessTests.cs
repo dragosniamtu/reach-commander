@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Microsoft.Extensions.Options;
+using ReachCommander.Application.SubtitleGeneration;
 using ReachCommander.Infrastructure.SubtitleGeneration;
 using ReachCommander.UnitTests.Support;
 
@@ -31,8 +32,42 @@ public sealed class SubtitleReadinessTests : IDisposable
         Assert.True(result.Enabled);
         Assert.True(result.WorkerAvailable);
         Assert.Equal(english, result.EnglishAvailable);
+        Assert.Equal(english, result.SmallAvailable);
+        Assert.False(result.MediumAvailable);
         Assert.Equal(romanian, result.RomanianAvailable);
         Assert.Equal(reason, result.ReasonCode);
+    }
+
+    [Fact]
+    public async Task Verified_medium_is_usable_even_if_small_is_damaged()
+    {
+        _directory.Write("status.json", JsonSerializer.Serialize(new
+        {
+            version = 1, updatedAt = DateTimeOffset.UtcNow, englishAvailable = false,
+            romanianAvailable = true, mediumAvailable = true,
+        }));
+        var readiness = Create();
+        var result = await readiness.GetCapabilitiesAsync(default);
+        Assert.True(result.EnglishAvailable);
+        Assert.True(result.RomanianAvailable);
+        Assert.True(result.MediumAvailable);
+        Assert.False(result.SmallAvailable);
+        await readiness.RequireAvailableAsync(true, "medium", default);
+        await Assert.ThrowsAsync<SubtitleGenerationException>(
+            () => readiness.RequireAvailableAsync(false, "small", default));
+    }
+
+    [Theory]
+    [InlineData("\"mediumAvailable\": \"true\"")]
+    [InlineData("\"mediumAvailable\": true, \"mediumAvailable\": false")]
+    [InlineData("\"unknownModel\": true")]
+    public async Task Extra_model_fields_are_strictly_validated(string extra)
+    {
+        _directory.Write("status.json", $$"""
+            {"version":1,"updatedAt":"{{DateTimeOffset.UtcNow:O}}","englishAvailable":true,
+             "romanianAvailable":true,{{extra}}}
+            """);
+        await AssertUnavailable();
     }
 
     [Theory]

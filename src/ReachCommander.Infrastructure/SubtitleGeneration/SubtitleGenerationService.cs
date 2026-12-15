@@ -32,7 +32,7 @@ internal sealed class SubtitleGenerationService(
         if (!request.English && !request.Romanian)
             throw new SubtitleGenerationException("subtitle_languages_required", "Select at least one subtitle language.");
         var (selection, snapshots) = await discovery.ValidateSelectionAsync(request, cancellationToken);
-        await readiness.RequireAvailableAsync(selection.Romanian, cancellationToken);
+        await readiness.RequireAvailableAsync(selection.Romanian, selection.TranscriptionModel, cancellationToken);
         var status = await store.EnqueueAsync(selection, cancellationToken, snapshots);
         _queue.Signal();
         return status;
@@ -113,6 +113,7 @@ internal sealed class SubtitleGenerationService(
             if ((await store.GetAsync(id, token)).Phase == SubtitleJobPhase.Cancelling) await cancellation.CancelAsync();
             token.ThrowIfCancellationRequested();
             var isBatch = job.Request.Paths is not null;
+            var settings = new SubtitleOutputSettings(job.Request.English, job.Request.Romanian, job.Request.TranscriptionModel);
             var files = isBatch ? job.Status.Files : await discovery.DiscoverAsync(job.Request, token);
             var snapshots = job.Snapshots?.ToDictionary(file => file.Path, StringComparer.Ordinal);
             await store.UpdateAsync(id, current => current with
@@ -132,16 +133,16 @@ internal sealed class SubtitleGenerationService(
                         (video.Length != snapshot.Length || video.LastWriteTimeUtcTicks != snapshot.LastWriteTimeUtcTicks))
                         throw new SubtitleGenerationException("subtitle_video_changed",
                             "The selected video changed after this job was queued. Select it again to generate subtitles.");
-                    if (job.Request.SkipExisting && await installer.IsAlreadyGeneratedAsync(video, job.Request.English, job.Request.Romanian, token))
+                    if (job.Request.SkipExisting && await installer.IsAlreadyGeneratedAsync(video, settings, token))
                     {
                         await UpdateFileAsync(id, file.Path, SubtitleFilePhase.Skipped, null, token);
                         continue;
                     }
-                    var result = await engine.GenerateAsync(video, job.Request.Romanian,
+                    var result = await engine.GenerateAsync(video, settings.Romanian, settings.TranscriptionModel,
                         progress => UpdateProgressAsync(id, progress, token), token);
                     token.ThrowIfCancellationRequested();
                     await UpdateProgressAsync(id, new("Saving subtitles", 99), token);
-                    await installer.InstallAsync(video, job.Request.English, job.Request.Romanian, result, token);
+                    await installer.InstallAsync(video, settings, result, token);
                     // Installation is non-cancellable once originals move; record committed output even if cancellation arrived meanwhile.
                     await UpdateFileAsync(id, file.Path, SubtitleFilePhase.Completed, null, CancellationToken.None);
                 }

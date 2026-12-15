@@ -190,10 +190,10 @@ def run_smoke(app_image, model_cache=None):
             if model_cache:
                 warm_models(manager, model_cache.resolve(strict=True), uid, gid)
             manager.download_models()  # Real isolated setup container; a warm cache still validates pinned downloads.
-            assert manager.readiness() == (True, True)
+            assert manager.readiness()[:2] == (True, True)
             manager.verify()
             status_output = run_command([sys.executable, str(root / 'bin/subtitle_management.py'), 'status'])
-            assert 'English models: ready' in status_output and 'Romanian models: ready' in status_output
+            assert 'Whisper Small (default): ready' in status_output and 'Romanian models: ready' in status_output
             print('PASS: real installed manager enable, model setup, identity, health and readiness', flush=True)
 
             before_invalid = (root / 'compose.override.yaml').read_bytes()

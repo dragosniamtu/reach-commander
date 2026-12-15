@@ -32,8 +32,11 @@ internal sealed class SubtitleWorkerReadiness(IOptions<SubtitleGenerationOptions
             var status = document.RootElement;
             if (status.ValueKind != JsonValueKind.Object) return Unavailable();
             var names = status.EnumerateObject().Select(property => property.Name).ToArray();
-            if (names.Length != 4 || !names.ToHashSet(StringComparer.Ordinal).SetEquals(
-                ["version", "updatedAt", "englishAvailable", "romanianAvailable"])) return Unavailable();
+            var hasMedium = status.TryGetProperty("mediumAvailable", out var mediumFlag);
+            if (hasMedium && mediumFlag.ValueKind is not (JsonValueKind.True or JsonValueKind.False)) return Unavailable();
+            if (names.Length != (hasMedium ? 5 : 4) ||
+                !names.Where(name => name != "mediumAvailable").ToHashSet(StringComparer.Ordinal)
+                    .SetEquals(["version", "updatedAt", "englishAvailable", "romanianAvailable"])) return Unavailable();
             var timestamp = status.GetProperty("updatedAt").GetString();
             if (timestamp is null || !timestamp.Contains('T') ||
                 !(timestamp.EndsWith('Z') || timestamp.EndsWith("+00:00", StringComparison.Ordinal))) return Unavailable();
@@ -43,12 +46,15 @@ internal sealed class SubtitleWorkerReadiness(IOptions<SubtitleGenerationOptions
                 status.GetProperty("romanianAvailable").ValueKind is not (JsonValueKind.True or JsonValueKind.False)) return Unavailable();
             var age = DateTimeOffset.UtcNow - updatedAt;
             if (age > MaximumStatusAge || age < -FutureAllowance) return Unavailable();
-            var english = status.GetProperty("englishAvailable").GetBoolean();
+            // In legacy v1 heartbeats englishAvailable describes Whisper Small.
+            var small = status.GetProperty("englishAvailable").GetBoolean();
+            var medium = hasMedium && mediumFlag.GetBoolean();
+            var english = small || medium;
             var romanian = status.GetProperty("romanianAvailable").GetBoolean();
             if (romanian && !english) return Unavailable();
-            return new(true, true, english, romanian, english && romanian ? null : "subtitle_models_missing",
+            return new(true, true, small, romanian, english && romanian ? null : "subtitle_models_missing",
                 english && romanian ? null : english ? "Download the Romanian translation model to generate Romanian subtitles."
-                    : "Download the local subtitle models before generating subtitles.");
+                    : "Download the local subtitle models before generating subtitles.", medium);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or JsonException or
             ArgumentException or InvalidOperationException or System.Security.SecurityException or NotSupportedException)
@@ -57,11 +63,19 @@ internal sealed class SubtitleWorkerReadiness(IOptions<SubtitleGenerationOptions
         }
     }
 
-    internal async Task RequireAvailableAsync(bool romanian, CancellationToken token)
+    internal async Task RequireAvailableAsync(bool romanian, string transcriptionModel, CancellationToken token)
     {
+        if (transcriptionModel is not ("small" or "medium"))
+            throw new SubtitleGenerationException("subtitle_model_invalid", "Choose Whisper Small or Whisper Medium.");
         var readiness = await GetCapabilitiesAsync(token);
-        if (!readiness.Enabled || !readiness.WorkerAvailable || !readiness.EnglishAvailable || (romanian && !readiness.RomanianAvailable))
+        if (!readiness.Enabled || !readiness.WorkerAvailable)
             throw new SubtitleGenerationException(readiness.ReasonCode!, readiness.Detail!);
+        if (transcriptionModel == "medium" && !readiness.MediumAvailable)
+            throw new SubtitleGenerationException("subtitle_models_missing", "Whisper Medium is unavailable. Install it or select Whisper Small.");
+        if (transcriptionModel == "small" && !readiness.SmallAvailable)
+            throw new SubtitleGenerationException("subtitle_models_missing", "Whisper Small is unavailable. Check the installed subtitle models.");
+        if (romanian && !readiness.RomanianAvailable)
+            throw new SubtitleGenerationException("subtitle_models_missing", "Download the Romanian translation model to generate Romanian subtitles.");
     }
 
     private static SubtitleGenerationCapabilities Unavailable() => new(true, false, false, false,

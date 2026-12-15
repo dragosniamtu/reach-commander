@@ -39,7 +39,7 @@ internal sealed class SubtitleJobStore(AuthenticationDataPaths paths, IOptions<S
             var now = DateTimeOffset.UtcNow;
             var files = request.Paths?.Select(path => new SubtitleFileStatus(path, SubtitleFilePhase.Pending)).ToArray() ?? [];
             var status = new SubtitleJobStatus(Guid.NewGuid(), request.SourceId, request.Path, request.English, request.Romanian,
-                SubtitleJobPhase.Queued, "Queued", null, 0, files, now, now);
+                SubtitleJobPhase.Queued, "Queued", null, 0, files, now, now, TranscriptionModel: request.TranscriptionModel);
             await SaveAsync(new(request, status, snapshots), token);
             await TrimAsync();
             return status;

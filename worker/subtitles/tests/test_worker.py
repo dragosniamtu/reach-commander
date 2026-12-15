@@ -36,7 +36,12 @@ class WorkerTests(unittest.TestCase):
 
     def test_request_validates_identity_version_and_exact_types(self):
         self.assertEqual(worker.validate_request(self.request, "a" * 32), self.request)
+        for model in ("small", "medium"):
+            request = self.request | {"transcriptionModel": model}
+            self.assertEqual(worker.validate_request(request, request["id"]), request)
         for changes in ({"version": 2}, {"version": True}, {"romanian": "yes"},
+                        {"transcriptionModel": "../medium"}, {"transcriptionModel": None},
+                        {"transcriptionModel": 42}, {"transcriptionModel": "large"},
                         {"id": "b" * 32}, {"videoPath": "../movie.mkv"}, {"extra": 1}):
             with self.subTest(changes=changes), self.assertRaises(worker.WorkerError):
                 worker.validate_request(self.request | changes, "a" * 32)
@@ -238,10 +243,14 @@ class WorkerTests(unittest.TestCase):
         for romanian in (False, True):
             with patch.object(worker, "probe_video", return_value=({"index": 1}, 4)), \
                  patch.object(worker, "extract_audio", side_effect=lambda *args: Path(args[1]).write_bytes(b"audio")), \
-                 patch.object(worker, "load_whisper"), \
+                 patch.object(worker, "load_whisper") as load, \
                  patch.object(worker, "transcribe_english", return_value=[worker.Cue(0, 1, "Hello!")]), \
                  patch.object(worker, "translate_romanian", return_value=["Bună!"]):
-                result = worker.execute(self.request | {"romanian": romanian}, config, config.temp, lambda *_: None)
+                request = self.request | {"romanian": romanian}
+                if romanian:
+                    request["transcriptionModel"] = "medium"
+                result = worker.execute(request, config, config.temp, lambda *_: None)
+                load.assert_called_once_with(config, "medium" if romanian else "small")
             self.assertEqual(result["state"], "completed")
             self.assertIn("Hello!", result["englishSrt"])
             self.assertEqual(result["romanianSrt"] is not None, romanian)

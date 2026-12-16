@@ -1,6 +1,7 @@
 using ReachCommander.Application.FileOperations;
 using ReachCommander.Application.Sources;
 using ReachCommander.Domain.Files;
+using ReachCommander.Infrastructure.BatchRenames;
 using ReachCommander.Infrastructure.Mutations;
 
 namespace ReachCommander.Infrastructure.FileOperations.Planning;
@@ -9,7 +10,8 @@ internal sealed class FileOperationPlanner(
     ISourceCatalog sourceCatalog,
     IFileOperationInspector inspector,
     IFileOperationPlanStore planStore,
-    TimeProvider clock)
+    TimeProvider clock,
+    RenameNameValidator nameValidator)
 {
     private static readonly TimeSpan PlanLifetime = TimeSpan.FromMinutes(10);
     private static readonly IReadOnlyList<FileOperationConflictDecision> ConflictDecisions =
@@ -77,7 +79,7 @@ internal sealed class FileOperationPlanner(
             }
 
             lockTargets.Add(new(source.Id, Parent(sourcePath)));
-            var destinationPath = Join(destinationDirectory, sourceEntry.Name);
+            var destinationPath = Join(destinationDirectory, GetDestinationName(request, sourceEntry));
             await PlanEntryAsync(
                 sourceEntry,
                 destination.Id,
@@ -92,6 +94,22 @@ internal sealed class FileOperationPlanner(
                     else totalBytes = checked(totalBytes + bytes.Value);
                 },
                 cancellationToken);
+        }
+
+        if (request.DestinationFileName is not null && conflicts is [var conflict])
+        {
+            if (conflict.DestinationType == FileEntryType.Directory)
+            {
+                throw new InvalidDestinationFileNameException(
+                    "A folder already has that name. Choose a different file name.");
+            }
+
+            if (source.Id.Equals(destination.Id, StringComparison.OrdinalIgnoreCase) &&
+                conflict.SourceLogicalPath.Equals(conflict.DestinationLogicalPath, StringComparison.OrdinalIgnoreCase))
+            {
+                throw new InvalidDestinationFileNameException(
+                    "Choose a different file name or destination folder.");
+            }
         }
 
         if (allBytesKnown &&
@@ -136,7 +154,8 @@ internal sealed class FileOperationPlanner(
             planned.Count,
             plan.TotalBytes,
             conflicts.AsReadOnly(),
-            []);
+            [],
+            request.DestinationFileName);
     }
 
     internal async Task<FileOperationPlan> GetValidatedPlanAsync(
@@ -152,6 +171,29 @@ internal sealed class FileOperationPlanner(
         }
 
         return plan;
+    }
+
+    private string GetDestinationName(FileOperationPreviewRequest request, FileOperationEntrySnapshot entry)
+    {
+        if (request.DestinationFileName is not { } name)
+        {
+            return entry.Name;
+        }
+
+        if (request.Kind != FileOperationKind.Move ||
+            request.LogicalPaths.Count != 1 ||
+            entry.Type != FileEntryType.File)
+        {
+            throw new InvalidOperationSelectionException();
+        }
+
+        var validation = nameValidator.Validate(name);
+        if (!validation.IsValid)
+        {
+            throw new InvalidDestinationFileNameException(validation.Message);
+        }
+
+        return name;
     }
 
     private async Task PlanEntryAsync(

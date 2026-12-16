@@ -74,8 +74,6 @@ describe('MultiRenameDialogComponent', () => {
       fakeStore.canUndo.set(true);
       return true;
     });
-    const changed = vi.fn();
-    fixture.componentInstance.filesystemChanged.subscribe(changed);
     fixture.detectChanges();
 
     (
@@ -90,7 +88,8 @@ describe('MultiRenameDialogComponent', () => {
       (fixture.nativeElement.querySelector('[data-testid="rename-undo"]') as HTMLButtonElement)
         .disabled,
     ).toBe(false);
-    expect(changed).toHaveBeenCalledWith('left');
+    (fixture.nativeElement.querySelector('[data-testid="rename-undo"]') as HTMLButtonElement).click();
+    expect(fakeStore.undo).toHaveBeenCalledOnce();
   });
 
   it('blocks close while pending and requires acknowledgement for recovery-required results', () => {

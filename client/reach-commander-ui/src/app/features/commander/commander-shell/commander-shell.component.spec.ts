@@ -148,7 +148,7 @@ describe('CommanderShellComponent system metrics integration', () => {
     error: signal<string | null>(null), activeOperationId: signal<string | null>(null),
     activeTask: signal(null), queuedCount: signal(0), canSubmit: signal(false),
     open: vi.fn(() => Promise.resolve()), restoreTasks: vi.fn(() => Promise.resolve()),
-    setTerminalHandler: vi.fn(), resetProtectedState: vi.fn(), background: vi.fn(),
+    setRefreshHandler: vi.fn(), resetProtectedState: vi.fn(), background: vi.fn(),
     restoreProgress: vi.fn(), cancel: vi.fn(), acknowledge: vi.fn(), setDestination: vi.fn(),
     setConflictDecision: vi.fn(), applyDecisionToRemaining: vi.fn(), submit: vi.fn(),
     closeConfirmation: vi.fn(),
@@ -579,11 +579,14 @@ describe('CommanderShellComponent system metrics integration', () => {
     expect(upload.close).toHaveBeenCalledTimes(2);
   });
 
-  it('refreshes only the originating pane and restores its focus after rename', async () => {
-    const rightPanelBefore = store.rightPanel();
+  it('refreshes the last batch rename or undo result at close and restores focus', async () => {
     multiRename.state.set({
       ...closedMultiRenameState(),
       open: true,
+      operation: {
+        operationId: 'rename', status: 'undone', rows: [], compensationAttempted: false,
+        recoveryRequired: false, undoAvailable: false, undoExpiresAt: null,
+      },
       context: {
         panelSide: 'left',
         sourceId: 'downloads',
@@ -598,14 +601,20 @@ describe('CommanderShellComponent system metrics integration', () => {
     const leftPanel = fixture.componentInstance['leftPanel']!;
     const focus = vi.spyOn(leftPanel, 'focusPanel');
 
-    await fixture.componentInstance.handleRenameFilesystemChanged('left');
-
-    expect(store.clearSelection).toHaveBeenCalledWith('left');
-    expect(store.refresh).toHaveBeenCalledWith('left');
-    expect(store.rightPanel()).toBe(rightPanelBefore);
+    const context = multiRename.state().context;
+    expect(store.refreshAfterRename).not.toHaveBeenCalled();
     fixture.componentInstance.closeMultiRename();
     await Promise.resolve();
+    expect(store.refreshAfterRename).toHaveBeenCalledExactlyOnceWith({ context });
+    expect(multiRename.close).toHaveBeenCalledBefore(store.refreshAfterRename);
     expect(focus).toHaveBeenCalledOnce();
+  });
+
+  it('keeps the existing listing when closing a rename preview without applying it', () => {
+    fixture.componentInstance.closeMultiRename();
+    fixture.componentInstance.closeSingleRename();
+    expect(store.refreshAfterRename).not.toHaveBeenCalled();
+    expect(store.refresh).not.toHaveBeenCalled();
   });
 
   it('renders active panel context and routes toolbar search to that side', () => {
@@ -1021,7 +1030,7 @@ describe('CommanderShellComponent system metrics integration', () => {
     await Promise.resolve();
 
     expect(store.refreshAfterRename).toHaveBeenCalledWith(completion);
-    expect(singleRename.close).toHaveBeenCalled();
+    expect(singleRename.close).toHaveBeenCalledBefore(store.refreshAfterRename);
     expect(document.activeElement).toBe(opener);
   });
 
@@ -1079,7 +1088,7 @@ describe('CommanderShellComponent system metrics integration', () => {
       tabs: [{ id: 'right', label: '/', location: { kind: 'filesystem', sourceId: 'media', path: '/' } }],
       activeTabId: 'right',
     }));
-    const handler = fileOperations.setTerminalHandler.mock.calls.at(-1)?.[0];
+    const handler = fileOperations.setRefreshHandler.mock.calls.at(-1)?.[0];
 
     await handler({
       operationId: 'copy', kind: 'copy', phase: 'completed', queuePosition: 0,

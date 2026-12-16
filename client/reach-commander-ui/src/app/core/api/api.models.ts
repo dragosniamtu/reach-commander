@@ -267,6 +267,7 @@ export interface FileOperationPreviewRequestDto {
   readonly logicalPaths: readonly string[];
   readonly destinationSourceId: string;
   readonly destinationLogicalDirectory: string;
+  readonly destinationFileName?: string;
 }
 
 export interface FileOperationConflictDto {

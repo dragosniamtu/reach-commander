@@ -48,6 +48,72 @@ describe('FileOperationStore', () => {
     expect(api.previewRequests[1]?.logicalPaths).toEqual(['/alpha.txt']);
   });
 
+  it('uses the original name by default and submits only the latest edited move plan', async () => {
+    api.previewResults.push(Promise.resolve(previewWithConflicts()));
+    await store.open('move', operationContext());
+    expect(store.destinationFileName()).toBe('alpha.txt');
+    expect(api.previewRequests[0]).not.toHaveProperty('destinationFileName');
+    store.setConflictDecision('one', 'overwrite');
+
+    store.setDestinationFileName('draft');
+    store.setDestinationFileName('draft.txt');
+    expect(store.conflictDecisions().size).toBe(0);
+    expect(store.canSubmit()).toBe(false);
+    expect(scheduler.pending).toBe(1);
+    await store.submit();
+    expect(api.submissions).toEqual([]);
+
+    const slow = deferred<FileOperationPreviewDto>();
+    api.previewResults.push(slow.promise);
+    const started = scheduler.runNext();
+    expect(api.previewRequests[1].destinationFileName).toBe('draft.txt');
+    store.setDestinationFileName('final.txt');
+    api.previewResults.push(Promise.resolve(preview({
+      planId: 'final-plan', destinationFileName: 'final.txt', destinationLogicalDirectory: '/New',
+    })));
+    await store.setDestination('/New');
+    expect(scheduler.pending).toBe(0);
+    slow.resolve(preview({ planId: 'old-plan', destinationFileName: 'draft.txt' }));
+    await started;
+    expect(api.previewRequests[2]).toMatchObject({
+      destinationFileName: 'final.txt', destinationLogicalDirectory: '/New',
+    });
+    await store.submit();
+    expect(api.submissions).toEqual([{ planId: 'final-plan', resolutions: [] }]);
+  });
+
+  it('blocks empty names, path components and previews that ignore a rename', async () => {
+    await store.open('move', operationContext());
+    for (const invalid of ['', '  ', '../escape', 'sub\\file.txt']) {
+      store.setDestinationFileName(invalid);
+      expect(store.error()).toBeTruthy();
+      expect(store.canSubmit()).toBe(false);
+      expect(scheduler.pending).toBe(0);
+    }
+
+    store.setDestinationFileName('new.txt');
+    await scheduler.runNext();
+    expect(store.canSubmit()).toBe(false);
+    expect(store.error()).toBeTruthy();
+
+    store.setDestinationFileName('alpha.txt');
+    await scheduler.runNext();
+    expect(api.previewRequests.at(-1)).not.toHaveProperty('destinationFileName');
+    expect(store.canSubmit()).toBe(true);
+  });
+
+  it('cancels pending edits on close and keeps the field hidden for copies and folders', async () => {
+    await store.open('move', operationContext());
+    store.setDestinationFileName('other.txt');
+    store.closeConfirmation();
+    expect(scheduler.pending).toBe(0);
+    expect(store.destinationFileName()).toBeNull();
+    await store.open('copy', operationContext());
+    expect(store.destinationFileName()).toBeNull();
+    await store.open('move', { ...operationContext(), singleFileName: undefined });
+    expect(store.destinationFileName()).toBeNull();
+  });
+
   it('requires every conflict decision and can apply one allowed decision to remaining rows', async () => {
     api.previewResults.push(Promise.resolve(previewWithConflicts()));
     await store.open('copy', operationContext());
@@ -86,9 +152,72 @@ describe('FileOperationStore', () => {
     expect(store.presentation()).toBe('modal');
   });
 
+  it.each(['copy', 'move'] as const)('refreshes the captured %s panes after OK closes the result', async (kind) => {
+    const refresh = vi.fn();
+    store.setRefreshHandler(refresh);
+    await store.open(kind, operationContext());
+    await store.submit();
+    const completed = status({ kind, phase: 'completed' });
+    api.statusResults.set(completed.operationId, completed);
+    await scheduler.runNext();
+
+    expect(store.dialog()).toBe('progress');
+    expect(refresh).not.toHaveBeenCalled();
+    await store.acknowledge(completed.operationId);
+
+    expect(store.dialog()).toBe('closed');
+    expect(refresh).toHaveBeenCalledExactlyOnceWith(completed, expect.objectContaining({
+      kind, sourceId: 'downloads', destinationSourceId: 'media',
+    }));
+  });
+
+  it.each(['trash', 'permanentDelete'] as const)('refreshes %s on completion and when its result is closed', async (kind) => {
+    const refresh = vi.fn();
+    store.setRefreshHandler(refresh);
+    const completed = status({ kind, phase: 'completed' });
+    store.track(status({ kind, phase: 'queued' }));
+    api.statusResults.set(completed.operationId, completed);
+    await scheduler.runNext();
+    expect(refresh).toHaveBeenCalledExactlyOnceWith(completed, null);
+
+    store.restoreProgress(completed.operationId);
+    await store.acknowledge(completed.operationId);
+    expect(refresh).toHaveBeenCalledTimes(2);
+    expect(store.dialog()).toBe('closed');
+  });
+
+  it('refreshes restored results only after a successful acknowledgement', async () => {
+    const refresh = vi.fn();
+    store.setRefreshHandler(refresh);
+    const completed = status({ phase: 'completedWithErrors' });
+    api.listResult = [completed];
+    await store.restoreTasks();
+    store.restoreProgress(completed.operationId);
+    vi.spyOn(api, 'acknowledgeFileOperation').mockRejectedValueOnce(new Error());
+    await store.acknowledge(completed.operationId);
+    expect(store.dialog()).toBe('progress');
+    expect(refresh).not.toHaveBeenCalled();
+
+    await store.acknowledge(completed.operationId);
+    expect(refresh).toHaveBeenCalledExactlyOnceWith(completed, null);
+  });
+
+  it('keeps refreshing a backgrounded transfer once it finishes', async () => {
+    const refresh = vi.fn();
+    store.setRefreshHandler(refresh);
+    await store.open('move', operationContext());
+    await store.submit();
+    store.background();
+    expect(refresh).not.toHaveBeenCalled();
+    const completed = status({ kind: 'move', phase: 'completed' });
+    api.statusResults.set(completed.operationId, completed);
+    await scheduler.runNext();
+    expect(refresh).toHaveBeenCalledExactlyOnceWith(completed, store.context());
+  });
+
   it('uses one polling timer and refreshes once on a terminal transition', async () => {
     const completed = vi.fn();
-    store.setTerminalHandler(completed);
+    store.setRefreshHandler(completed);
     store.track(status({ phase: 'queued' }));
     store.track(status({ operationId: 'second', phase: 'running' }));
     expect(scheduler.pending).toBe(1);
@@ -138,7 +267,7 @@ function operationContext(): CapturedFileOperationContext & { logicalPaths: stri
   return {
     kind: 'copy', sourceId: 'downloads', logicalPaths: ['/alpha.txt'],
     destinationSourceId: 'media', destinationLogicalDirectory: '/Old',
-    selectedNames: ['alpha.txt'], knownTotalBytes: 1,
+    selectedNames: ['alpha.txt'], singleFileName: 'alpha.txt', knownTotalBytes: 1,
   };
 }
 

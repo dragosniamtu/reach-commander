@@ -31,7 +31,13 @@ test("previews complete names, renames mixed entries, and safely undoes", async 
 
   await dialog.getByTestId("rename-undo").click();
   await expect(dialog).toContainText("Undo completed");
-  await dialog.getByRole("button", { name: "Close", exact: true }).click();
+  await Promise.all([
+    page.waitForRequest((request) => {
+      const url = new URL(request.url());
+      return url.pathname === "/api/files" && url.searchParams.get("path") === "/Rename Lab";
+    }),
+    dialog.getByRole("button", { name: "Close", exact: true }).click(),
+  ]);
   await expect(left.getByText("Drafts", { exact: true })).toBeVisible();
   await expect(
     left.getByText("holiday-photo.jpg", { exact: true }),

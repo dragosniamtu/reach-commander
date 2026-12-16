@@ -13,7 +13,6 @@ import {
 } from '@angular/core';
 import { BatchRenameCaseMode } from '../../core/api/api.models';
 import { MultiRenameStore } from '../../core/state/multi-rename-store';
-import { PanelSide } from '../../core/state/commander.models';
 import { RenameMaskFieldComponent, RenameMaskToken } from './rename-mask-field.component';
 import { MultiRenamePreviewTableComponent } from './multi-rename-preview-table.component';
 
@@ -43,7 +42,6 @@ const errorMessages: Readonly<Record<string, string>> = {
 export class MultiRenameDialogComponent implements AfterViewInit {
   readonly store = inject(MultiRenameStore);
   readonly closeRequested = output<void>();
-  readonly filesystemChanged = output<PanelSide>();
   readonly recoveryReviewed = signal(false);
   readonly context = computed(() => this.store.state().context);
   readonly rulesLocked = computed(
@@ -149,24 +147,6 @@ export class MultiRenameDialogComponent implements AfterViewInit {
     }
   }
 
-  async start(): Promise<void> {
-    const side = this.context()?.panelSide;
-    if (
-      side &&
-      (await this.store.execute()) &&
-      this.store.state().operation?.status === 'completed'
-    ) {
-      this.filesystemChanged.emit(side);
-    }
-  }
-
-  async undo(): Promise<void> {
-    const side = this.context()?.panelSide;
-    if (side && (await this.store.undo()) && this.store.state().operation?.status === 'undone') {
-      this.filesystemChanged.emit(side);
-    }
-  }
-
   requestClose(): void {
     if (this.canClose()) {
       this.closeRequested.emit();
@@ -207,7 +187,7 @@ export class MultiRenameDialogComponent implements AfterViewInit {
       event.preventDefault();
       event.stopPropagation();
       if (this.store.canExecute()) {
-        void this.start();
+        void this.store.execute();
       }
     }
   }

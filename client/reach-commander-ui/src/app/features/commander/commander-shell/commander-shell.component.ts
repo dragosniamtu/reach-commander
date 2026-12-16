@@ -309,7 +309,7 @@ export class CommanderShellComponent implements OnInit {
     this.subtitles.setCompletionHandler(() => {
       void Promise.all([this.store.refresh('left'), this.store.refresh('right')]);
     });
-    this.fileOperations.setTerminalHandler((status, context) => {
+    this.fileOperations.setRefreshHandler((status, context) => {
       void this.refreshOperationPanels(status, context);
     });
     this.singleRename.setCompletionHandler((completion) =>
@@ -649,10 +649,14 @@ export class CommanderShellComponent implements OnInit {
   }
 
   closeMultiRename(): void {
-    const side = this.multiRename.state().context?.panelSide ?? this.store.activePanel();
+    const { context, operation } = this.multiRename.state();
+    const side = context?.panelSide ?? this.store.activePanel();
     const opener = this.multiRenameOpener();
     this.multiRename.close();
     this.multiRenameOpener.set(null);
+    if (context && operation) {
+      void this.store.refreshAfterRename({ context });
+    }
     queueMicrotask(() => opener?.isConnected ? opener.focus()
       : (side === 'left' ? this.leftPanel : this.rightPanel)?.focusPanel());
   }
@@ -747,11 +751,6 @@ export class CommanderShellComponent implements OnInit {
     queueMicrotask(() => opener?.isConnected
       ? opener.focus()
       : (side === 'left' ? this.leftPanel : this.rightPanel)?.focusPanel());
-  }
-
-  async handleRenameFilesystemChanged(side: PanelSide): Promise<void> {
-    this.store.clearSelection(side);
-    await this.store.refresh(side);
   }
 
   setActiveFilter(value: string): void {
@@ -913,9 +912,9 @@ export class CommanderShellComponent implements OnInit {
     this.fileOperationOpener.set(this.operationOpener());
   }
 
-  private async completeSingleRename(completion: SingleRenameCompletion): Promise<void> {
-    await this.store.refreshAfterRename(completion);
+  private completeSingleRename(completion: SingleRenameCompletion): Promise<void> {
     this.closeSingleRename();
+    return this.store.refreshAfterRename(completion);
   }
 
   private hasBlockingFileModal(): boolean {

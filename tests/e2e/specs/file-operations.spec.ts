@@ -1,5 +1,5 @@
 import { openApplicationMenu } from '../support/application-menu';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 
@@ -16,6 +16,7 @@ test.describe.serial('file operations', () => {
     await page.keyboard.press('F5');
     const confirmation = page.getByTestId('copy-move-dialog');
     await expect(confirmation).toContainText('2 items');
+    await expect(confirmation.getByLabel('File name', { exact: true })).toHaveCount(0);
     await expect(confirmation).toContainText('media:/File Ops/Copy Target');
     const conflict = confirmation.getByLabel('Conflict action for alpha.bin');
     await expect(conflict).toBeFocused();
@@ -61,6 +62,46 @@ test.describe.serial('file operations', () => {
     await page.keyboard.type('Family');
     await page.keyboard.press('Enter');
     await expect(left.getByText('Family', { exact: true })).toBeVisible();
+  });
+
+  test('moves a file under a new name after checking for conflicts while typing', async ({ page }) => {
+    const source = join(process.env['REACHCOMMANDER_E2E_DOWNLOADS_ROOT']!, 'File Ops', 'Move Source');
+    const target = join(process.env['REACHCOMMANDER_E2E_MEDIA_ROOT']!, 'File Ops', 'Move Target');
+    writeFileSync(join(source, 'episode.mkv'), 'movie data');
+    writeFileSync(join(target, 'taken.mkv'), 'keep this');
+    mkdirSync(join(target, 'Season 1'));
+    const { left, right } = await openCommander(page);
+    await openNested(left, ['File Ops', 'Move Source'], 'Downloads');
+    await openNested(right, ['File Ops', 'Move Target'], 'Media');
+    await left.locator('tr[data-path="/File Ops/Move Source/episode.mkv"]').click();
+    await page.keyboard.press('F6');
+    const dialog = page.getByTestId('copy-move-dialog');
+    const name = dialog.getByLabel('File name', { exact: true });
+    const start = dialog.getByRole('button', { name: 'Start', exact: true });
+    await expect(start).toBeFocused();
+    await expect(name).toHaveValue('episode.mkv');
+
+    await name.fill('../bad.mkv');
+    await expect(dialog.getByRole('alert')).toBeVisible();
+    await expect(start).toBeDisabled();
+    await name.fill('Season 1');
+    await expect(dialog.getByRole('alert')).toContainText('A folder already has that name');
+    await expect(name).toBeFocused();
+    await expect(start).toBeDisabled();
+    await name.fill('taken.mkv');
+    await expect(dialog.getByLabel('Conflict action for taken.mkv')).toBeVisible();
+    await expect(name).toBeFocused();
+    await expect(start).toBeDisabled();
+    await name.fill('Pilot.mkv');
+    await expect(start).toBeEnabled();
+    await expect(name).toBeFocused();
+    await name.press('Enter');
+    await finishVisibleTask(page);
+
+    await expect(left.getByText('episode.mkv', { exact: true })).toHaveCount(0);
+    await expect(right.getByText('Pilot.mkv', { exact: true })).toBeVisible();
+    expect(readFileSync(join(target, 'Pilot.mkv'), 'utf8')).toBe('movie data');
+    expect(readFileSync(join(target, 'taken.mkv'), 'utf8')).toBe('keep this');
   });
 
   test('deletes to managed Trash and restores with Create Unique Name', async ({ page }) => {
@@ -144,10 +185,14 @@ async function selectRows(panel: Locator, paths: readonly string[]) {
   await expect(panel.locator('tbody tr[aria-selected="true"]')).toHaveCount(paths.length);
 }
 
-async function finishVisibleTask(page: Page) {
+async function finishVisibleTask(page: Page, expectedSources = ['downloads', 'media']) {
   const dialog = page.getByTestId('transfer-progress-dialog');
   await expect(dialog.getByRole('button', { name: 'OK', exact: true })).toBeFocused({ timeout: 20_000 });
-  await page.keyboard.press('Enter');
+  const refreshes = expectedSources.map((sourceId) => page.waitForRequest((request) => {
+    const url = new URL(request.url());
+    return url.pathname === '/api/files' && url.searchParams.get('sourceId') === sourceId;
+  }));
+  await Promise.all([...refreshes, page.keyboard.press('Enter')]);
   await expect(dialog).toBeHidden();
 }
 
@@ -157,5 +202,5 @@ async function finishBackgroundTask(page: Page, label: RegExp) {
   const indicator = page.getByRole('button', { name: label });
   await expect(indicator).toBeVisible();
   await indicator.click();
-  await finishVisibleTask(page);
+  await finishVisibleTask(page, ['downloads']);
 }

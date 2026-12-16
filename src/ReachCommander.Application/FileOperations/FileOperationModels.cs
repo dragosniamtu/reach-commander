@@ -46,7 +46,8 @@ public sealed record FileOperationPreviewRequest(
     string SourceId,
     IReadOnlyList<string> LogicalPaths,
     string DestinationSourceId,
-    string DestinationLogicalDirectory);
+    string DestinationLogicalDirectory,
+    string? DestinationFileName = null);
 
 public sealed record FileOperationConflict(
     Guid ConflictId,
@@ -67,7 +68,8 @@ public sealed record FileOperationPreview(
     int TotalItems,
     long? TotalBytes,
     IReadOnlyList<FileOperationConflict> Conflicts,
-    IReadOnlyList<string> Warnings);
+    IReadOnlyList<string> Warnings,
+    string? DestinationFileName = null);
 
 public sealed record FileOperationConflictResolution(
     Guid ConflictId,

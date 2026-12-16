@@ -27,6 +27,9 @@ public sealed class InvalidOperationSelectionException()
 public sealed class InvalidDirectoryNameException()
     : FileOperationException("invalid_directory_name", "The directory name is invalid.");
 
+public sealed class InvalidDestinationFileNameException(string? detail = null)
+    : FileOperationException("invalid_destination_file_name", detail ?? "The destination file name is invalid.");
+
 public sealed class UnsafeSymbolicLinkException()
     : FileOperationException(
         "unsafe_symbolic_link",

@@ -673,6 +673,24 @@ describe('CommanderStore', () => {
     expect(store.createSingleRenameContext('left')).toBeNull();
   });
 
+  it('drops vanished selections on refresh and keeps files that are still present', async () => {
+    const api = new FakeCommanderApi([source('downloads', { defaultLeft: true, defaultRight: true })]);
+    api.entries.set('downloads:/', [entry('a.txt'), entry('b.txt'), entry('c.txt')]);
+    const store = new CommanderStore(api);
+    await store.initialize();
+    store.selectWithPointer('left', 1, 'replace');
+    store.selectWithPointer('left', 2, 'toggle');
+    api.entries.set('downloads:/', [entry('a.txt'), entry('b.txt')]);
+    await store.refresh('left');
+    expect([...store.leftPanel().selectedItems]).toEqual(['/b.txt']);
+    expect(store.leftPanel().selectionAnchor).toBeNull();
+
+    api.entries.set('downloads:/', [entry('a.txt')]);
+    await store.refresh('left');
+    expect(store.leftPanel().selectedItems.size).toBe(0);
+    expect(store.captureFileOperationContext('move')?.logicalPaths).toEqual(['/a.txt']);
+  });
+
   it('refreshes every panel showing the renamed directory and restores the origin cursor', async () => {
     const api = new FakeCommanderApi([
       source('downloads', { defaultLeft: true, defaultRight: true }),
@@ -713,6 +731,7 @@ describe('CommanderStore', () => {
     store.selectWithPointer('left', 0, 'toggle');
 
     const captured = store.captureFileOperationContext('copy');
+    expect(store.captureFileOperationContext('move')?.singleFileName).toBeUndefined();
     store.clearSelection('left');
     await store.navigateTo('right', '/Changed');
 
@@ -740,6 +759,20 @@ describe('CommanderStore', () => {
     store.moveCursor('left', 1);
 
     expect(store.captureFileOperationContext('move')?.logicalPaths).toEqual(['/two.txt']);
+    expect(store.captureFileOperationContext('move')?.singleFileName).toBe('two.txt');
+  });
+
+  it('does not offer a file name when moving a folder', async () => {
+    const api = new FakeCommanderApi([
+      source('downloads', { defaultLeft: true }),
+      source('media', { defaultRight: true }),
+    ]);
+    api.entries.set('downloads:/', [{ ...entry('Movies'), type: 'directory', size: null }]);
+    const store = new CommanderStore(api);
+    await store.initialize();
+    const captured = store.captureFileOperationContext('move');
+    expect(captured?.logicalPaths).toEqual(['/Movies']);
+    expect(captured?.singleFileName).toBeUndefined();
   });
 
   it('rejects parent rows, archive sources, and invalid opposite destinations', async () => {

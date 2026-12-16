@@ -169,10 +169,7 @@
   }
 
   @if (multiRename.state().open) {
-    <app-multi-rename-dialog
-      (closeRequested)="closeMultiRename()"
-      (filesystemChanged)="handleRenameFilesystemChanged($event)"
-    />
+    <app-multi-rename-dialog (closeRequested)="closeMultiRename()" />
   }
 
   @if (singleRename.state().open) {

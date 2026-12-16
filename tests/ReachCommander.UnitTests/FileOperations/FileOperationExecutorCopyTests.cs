@@ -35,7 +35,7 @@ public sealed class FileOperationExecutorCopyTests : IDisposable
             _temporary.CreateDirectory("data"));
         var plans = new JsonFileOperationPlanStore(dataPaths);
         _repository = new FileOperationRepository(dataPaths, TimeProvider.System);
-        _planner = new FileOperationPlanner(sources, inspector, plans, TimeProvider.System);
+        _planner = new FileOperationPlanner(sources, inspector, plans, TimeProvider.System, new());
         _fileSystem = new TestFileSystem(new LocalFileOperationFileSystem());
         _executor = new FileOperationExecutor(
             pathSecurity,

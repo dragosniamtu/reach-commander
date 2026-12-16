@@ -22,10 +22,17 @@ import { FileOperationStore } from './file-operation.store';
 export class CopyMoveDialogComponent {
   readonly store = inject(FileOperationStore);
   readonly lastDecision = signal<FileOperationConflictDecision | null>(null);
+  readonly editingDestination = signal(false);
   readonly closed = output<void>();
 
   destinationChanged(event: Event): void {
+    this.lastDecision.set(null);
     void this.store.setDestination((event.target as HTMLInputElement).value);
+  }
+
+  fileNameChanged(event: Event): void {
+    this.lastDecision.set(null);
+    this.store.setDestinationFileName((event.target as HTMLInputElement).value);
   }
 
   decisionChanged(conflictId: string, event: Event): void {
@@ -33,6 +40,7 @@ export class CopyMoveDialogComponent {
     if (!isConflictDecision(value)) {
       return;
     }
+    this.editingDestination.set(false);
     this.lastDecision.set(value);
     this.store.setConflictDecision(conflictId, value);
   }
@@ -70,6 +78,10 @@ export class CopyMoveDialogComponent {
     if (event.key === 'Escape') {
       event.preventDefault();
       this.cancel();
+    } else if (event.key === 'Enter' && !event.isComposing &&
+        event.target instanceof HTMLInputElement && event.target.type === 'text' && this.store.canSubmit()) {
+      event.preventDefault();
+      this.start();
     }
   }
 }

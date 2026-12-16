@@ -7,6 +7,7 @@ export interface CapturedFileOperationContext {
   readonly destinationSourceId: string;
   readonly destinationLogicalDirectory: string;
   readonly selectedNames: readonly string[];
+  readonly singleFileName?: string;
   readonly knownTotalBytes: number | null;
 }
 

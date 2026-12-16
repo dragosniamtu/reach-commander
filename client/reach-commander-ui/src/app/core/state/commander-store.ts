@@ -505,8 +505,8 @@ export class CommanderStore {
     };
   }
 
-  async refreshAfterRename(completion: SingleRenameCompletion): Promise<void> {
-    const { context, newLogicalPath } = completion;
+  async refreshAfterRename(completion: SingleRenameCompletion | { context: MultiRenameContext }): Promise<void> {
+    const { context } = completion;
     const matchingSides = (['left', 'right'] as const).filter((side) => {
       const tab = activeTab(this.panel(side)());
       return tab?.location.kind === 'filesystem' &&
@@ -514,22 +514,13 @@ export class CommanderStore {
         tab.location.path === context.directoryPath;
     });
 
-    for (const side of matchingSides) {
+    await Promise.all(matchingSides.map((side) => {
       this.clearSelection(side);
-    }
-    await Promise.all(matchingSides.map((side) => this.loadPanel(side)));
-
-    if (!matchingSides.includes(context.panelSide)) {
-      return;
-    }
-
-    const origin = this.panel(context.panelSide)();
-    const cursorIndex = buildVisibleRows(origin).findIndex(
-      (row) => !row.isParent && row.relativePath === newLogicalPath,
-    );
-    if (cursorIndex >= 0) {
-      this.updatePanel(context.panelSide, { ...origin, cursorIndex });
-    }
+      const cursorPath = side === context.panelSide && 'newLogicalPath' in completion
+        ? completion.newLogicalPath
+        : undefined;
+      return this.loadPanel(side, cursorPath);
+    }));
   }
 
   captureFileOperationContext(
@@ -577,6 +568,9 @@ export class CommanderStore {
       destinationSourceId: destination.id,
       destinationLogicalDirectory: destinationTab.location.path,
       selectedNames: entries.map((entry) => entry.name),
+      singleFileName: entries.length === 1 && entries[0]!.type === 'file' && !entries[0]!.isSymbolicLink
+        ? entries[0]!.name
+        : undefined,
       knownTotalBytes,
     });
   }
@@ -744,7 +738,7 @@ export class CommanderStore {
     await this.loadPanel(side);
   }
 
-  private async loadPanel(side: PanelSide): Promise<void> {
+  private async loadPanel(side: PanelSide, cursorPath?: string): Promise<void> {
     const state = this.panel(side)();
     const tab = activeTab(state);
     if (!tab) {
@@ -788,17 +782,28 @@ export class CommanderStore {
         return;
       }
 
+      const selectedItems = current.selectedItems.size === 0 ? current.selectedItems : new Set(
+        result.entries
+          .filter((entry) => current.selectedItems.has(entry.relativePath))
+          .map((entry) => entry.relativePath),
+      );
       const next = {
         ...current,
         entries: result.entries,
+        selectedItems,
+        selectionAnchor: selectedItems.size === current.selectedItems.size ? current.selectionAnchor : null,
         loading: false,
         errorCode: null,
         errorDetail: null,
         archiveMetadata: result.metadata,
       };
+      const rows = buildVisibleRows(next);
+      const preferredIndex = cursorPath
+        ? rows.findIndex((row) => !row.isParent && row.relativePath === cursorPath)
+        : -1;
       this.updatePanel(side, {
         ...next,
-        cursorIndex: buildVisibleRows(next).length > 0 ? 0 : -1,
+        cursorIndex: rows.length === 0 ? -1 : Math.max(0, preferredIndex),
       });
     } catch (error: unknown) {
       const current = this.panel(side)();

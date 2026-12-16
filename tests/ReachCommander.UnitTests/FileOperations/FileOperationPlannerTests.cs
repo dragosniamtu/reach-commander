@@ -23,7 +23,8 @@ public sealed class FileOperationPlannerTests
                 Source("downloads", readOnly: false)),
             _inspector,
             _store,
-            _clock);
+            _clock,
+            new());
         _inspector.AddDirectory("media", "/");
         _inspector.AddDirectory("downloads", "/");
     }
@@ -70,6 +71,53 @@ public sealed class FileOperationPlannerTests
     }
 
     [Fact]
+    public async Task Renamed_move_checks_the_new_name_and_persists_the_same_destination()
+    {
+        _inspector.AddFile("downloads", "/episode.mkv", 12);
+        _inspector.AddDirectory("downloads", "/Shows");
+        _inspector.AddFile("downloads", "/Shows/Pilot.mkv", 7);
+
+        var preview = await _planner.PreviewAsync(
+            new(FileOperationKind.Move, "downloads", ["/episode.mkv"], "downloads", "/Shows", "Pilot.mkv"),
+            default);
+        var conflict = Assert.Single(preview.Conflicts);
+        Assert.Equal("/Shows/Pilot.mkv", conflict.DestinationLogicalPath);
+        var plan = await _planner.GetValidatedPlanAsync(preview.PlanId, default);
+        var entry = Assert.Single(plan.Entries);
+        Assert.Equal("/episode.mkv", entry.SourceLogicalPath);
+        Assert.Equal(conflict.DestinationLogicalPath, entry.DestinationLogicalPath);
+        Assert.Equal(conflict.ConflictId, entry.ConflictId);
+    }
+
+    [Fact]
+    public async Task Destination_file_name_requires_a_single_file_move()
+    {
+        _inspector.AddFile("downloads", "/one.txt", 1);
+        _inspector.AddFile("downloads", "/two.txt", 2);
+        _inspector.AddDirectory("downloads", "/Shows");
+
+        await Assert.ThrowsAsync<InvalidOperationSelectionException>(() => _planner.PreviewAsync(
+            new(FileOperationKind.Copy, "downloads", ["/one.txt"], "downloads", "/", "new.txt"), default));
+        await Assert.ThrowsAsync<InvalidOperationSelectionException>(() => _planner.PreviewAsync(
+            new(FileOperationKind.Move, "downloads", ["/one.txt", "/two.txt"], "downloads", "/", "new.txt"), default));
+        await Assert.ThrowsAsync<InvalidOperationSelectionException>(() => _planner.PreviewAsync(
+            new(FileOperationKind.Move, "downloads", ["/Shows"], "downloads", "/", "new"), default));
+    }
+
+    [Theory]
+    [InlineData("/Shows", "episode.mkv")]
+    [InlineData("/", "Shows")]
+    [InlineData("/", "Other")]
+    public async Task Renamed_move_cannot_replace_the_source_or_a_folder(string folder, string name)
+    {
+        _inspector.AddDirectory("downloads", "/Shows");
+        _inspector.AddDirectory("downloads", "/Other");
+        _inspector.AddFile("downloads", "/Shows/episode.mkv", 12);
+        await Assert.ThrowsAsync<InvalidDestinationFileNameException>(() => _planner.PreviewAsync(
+            new(FileOperationKind.Move, "downloads", ["/Shows/episode.mkv"], "downloads", folder, name), default));
+    }
+
+    [Fact]
     public async Task Preview_move_rejects_read_only_source()
     {
         _inspector.AddFile("media", "/movie.mkv", 12);
@@ -101,7 +149,8 @@ public sealed class FileOperationPlannerTests
             new FakeSourceCatalog(Source("downloads", readOnly: false)),
             _inspector,
             _store,
-            _clock);
+            _clock,
+            new());
         _inspector.AddDirectory("downloads", "/Shows");
         _inspector.AddDirectory("downloads", "/Shows/Season 1");
 

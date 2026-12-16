@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using ReachCommander.Application.FileOperations;
 using ReachCommander.Domain.Files;
 
@@ -8,14 +9,16 @@ public sealed record FileOperationPreviewRequestDto(
     string SourceId,
     IReadOnlyList<string> LogicalPaths,
     string DestinationSourceId,
-    string DestinationLogicalDirectory)
+    string DestinationLogicalDirectory,
+    string? DestinationFileName = null)
 {
     internal FileOperationPreviewRequest ToModel() => new(
         Kind,
         SourceId,
         LogicalPaths,
         DestinationSourceId,
-        DestinationLogicalDirectory);
+        DestinationLogicalDirectory,
+        DestinationFileName);
 }
 
 public sealed record FileOperationConflictResolutionDto(
@@ -62,7 +65,9 @@ public sealed record FileOperationPreviewDto(
     int TotalItems,
     long? TotalBytes,
     IReadOnlyList<FileOperationConflictDto> Conflicts,
-    IReadOnlyList<string> Warnings)
+    IReadOnlyList<string> Warnings,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    string? DestinationFileName = null)
 {
     internal static FileOperationPreviewDto FromModel(FileOperationPreview model) => new(
         model.PlanId,
@@ -75,7 +80,8 @@ public sealed record FileOperationPreviewDto(
         model.TotalItems,
         model.TotalBytes,
         model.Conflicts.Select(FileOperationConflictDto.FromModel).ToArray(),
-        model.Warnings);
+        model.Warnings,
+        model.DestinationFileName);
 }
 
 public sealed record FileOperationProgressDto(

@@ -12,6 +12,7 @@ describe('CopyMoveDialogComponent', () => {
     vi.clearAllMocks();
     store.context.set(context());
     store.destination.set('/Movies');
+    store.destinationFileName.set(null);
     store.preview.set(preview());
     store.busy.set(false);
     store.error.set(null);
@@ -35,6 +36,24 @@ describe('CopyMoveDialogComponent', () => {
     input.value = '\\New\\Folder';
     input.dispatchEvent(new Event('input'));
     expect(store.setDestination).toHaveBeenCalledWith('\\New\\Folder');
+  });
+
+  it('shows an editable full filename only when offered and keeps it focused after preview', () => {
+    expect(fixture.nativeElement.querySelector('#operation-file-name')).toBeNull();
+    store.destinationFileName.set('movie.mkv');
+    store.preview.set(null);
+    store.busy.set(true);
+    fixture.detectChanges();
+    const input = fixture.nativeElement.querySelector('#operation-file-name') as HTMLInputElement;
+    expect(input.value).toBe('movie.mkv');
+    input.focus();
+    input.value = 'Pilot.mkv';
+    input.dispatchEvent(new Event('input'));
+    expect(store.setDestinationFileName).toHaveBeenCalledWith('Pilot.mkv');
+    store.busy.set(false);
+    store.canSubmit.set(true);
+    fixture.detectChanges();
+    expect(document.activeElement).toBe(input);
   });
 
   it('applies a selected conflict action to remaining conflicts and gates Start', () => {
@@ -76,12 +95,14 @@ function fakeStore() {
   return {
     context: signal<CapturedFileOperationContext | null>(context()),
     destination: signal('/Movies'),
+    destinationFileName: signal<string | null>(null),
     preview: signal<any>(preview()),
     conflictDecisions: signal<ReadonlyMap<string, string>>(new Map()),
     busy: signal(false),
     error: signal<string | null>(null),
     canSubmit: signal(false),
     setDestination: vi.fn(),
+    setDestinationFileName: vi.fn(),
     setConflictDecision: vi.fn(),
     applyDecisionToRemaining: vi.fn(),
     submit: vi.fn(),

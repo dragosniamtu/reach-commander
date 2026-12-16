@@ -37,18 +37,37 @@
         <label class="destination-field" for="operation-destination">
           <span>Destination path</span>
           <input
-            [appDialogFocus]="!!store.error() && !store.preview() && !store.busy()"
+            [appDialogFocus]="!editingDestination() && !!store.error() && !store.preview() && !store.busy()"
             id="operation-destination"
             type="text"
             autocomplete="off"
             spellcheck="false"
             [value]="store.destination()"
-            [disabled]="store.busy()"
+            [disabled]="store.busy() && !!store.preview()"
+            (focus)="editingDestination.set(true)"
             (input)="destinationChanged($event)"
           />
         </label>
 
-        @if (store.busy()) {
+        @if (store.destinationFileName() !== null) {
+          <label class="destination-field" for="operation-file-name">
+            <span>File name</span>
+            <input
+              id="operation-file-name"
+              type="text"
+              autocomplete="off"
+              autocapitalize="off"
+              autocorrect="off"
+              spellcheck="false"
+              [value]="store.destinationFileName()"
+              [disabled]="store.busy() && !!store.preview()"
+              (focus)="editingDestination.set(true)"
+              (input)="fileNameChanged($event)"
+            />
+          </label>
+        }
+
+        @if (store.busy() && !store.preview()) {
           <div class="preview-pending" role="status" aria-live="polite" tabindex="-1" cdkFocusInitial>Checking destination…</div>
         }
 
@@ -73,7 +92,7 @@
                     <span>Conflict action for {{ basename(conflict.destinationLogicalPath) }}</span>
                     <code>{{ conflict.destinationLogicalPath }}</code>
                     <select
-                      [appDialogFocus]="$first && !store.busy() && !store.canSubmit()"
+                      [appDialogFocus]="!editingDestination() && $first && !store.busy() && !store.canSubmit()"
                       [value]="store.conflictDecisions().get(conflict.conflictId) ?? ''"
                       [disabled]="store.busy()"
                       (change)="decisionChanged(conflict.conflictId, $event)"
@@ -99,7 +118,7 @@
         <span aria-live="polite">{{ store.canSubmit() ? 'Ready to start' : 'Review the destination and conflicts' }}</span>
         <div>
           <button type="button" (click)="cancel()">Cancel</button>
-          <button type="button" class="primary" [appDialogFocus]="store.canSubmit()" [disabled]="!store.canSubmit()" (click)="start()">Start</button>
+          <button type="button" class="primary" [appDialogFocus]="!editingDestination() && store.canSubmit()" [disabled]="!store.canSubmit()" (click)="start()">Start</button>
         </div>
       </footer>
     }

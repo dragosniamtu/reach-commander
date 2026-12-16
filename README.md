@@ -414,7 +414,11 @@ The browser shows progress and permits cancellation while bytes are being sent. 
 
 ## File operations and managed Trash
 
-ReachCommander supports **Copy (F5)**, **Move (F6)**, **Create Directory (F7)**, and **Delete (F8)**. F5 keeps archive extraction priority when the current selection is an eligible archive. Filesystem Copy/Move captures the selected visible rows—or the focused non-parent row—and the opposite pane's writable filesystem folder before opening its review. Editing the destination path creates a new server preview; later pane navigation cannot redirect the captured operation.
+ReachCommander supports **Copy (F5)**, **Move (F6)**, **Create Directory (F7)**, and **Delete (F8)**. F5 keeps archive extraction priority when the current selection is an eligible archive. Filesystem Copy/Move captures the selected visible rows—or the focused non-parent row—and the opposite pane's writable filesystem folder before opening its review. Later pane navigation cannot redirect the captured operation.
+
+When moving one file with **F6**, edit **File name** to rename it at the destination. The field starts with the original name and extension. Leave it unchanged to keep both. Changing the name or destination path checks for conflicts again and clears earlier conflict decisions. If a folder already has the new name, choose a different name.
+
+Closing the result window after Copy, Move, Delete, or Rename refreshes the affected panes. Background operations refresh them when they finish. Files that disappeared are removed from the selection.
 
 Copy and Move conflicts support **Overwrite**, **Skip**, and **Create Unique Name** (`file (2).txt`). Start remains disabled until every conflict has a valid decision. Submitted operations enter one durable FIFO shared with Trash work. The blocking progress dialog reports items, bytes, percentage when known, throughput, elapsed time, ETA, queue position, cancellation state, and safe item outcomes. **Background** minimizes it to the top bar; selecting that task restores the same modal. Logging out clears browser polling without cancelling the authenticated server job, and the task is restored after the next login.
 
@@ -523,7 +527,7 @@ If normal compensation cannot safely remove staging data, the UI reports only lo
 | Type while a pane has focus | Append to its active-panel search |
 | `F4` | Rename the focused file or folder with a literal complete-name preview |
 | `F5` | Extract an eligible archive; otherwise Copy filesystem selection to the opposite pane |
-| `F6` | Move filesystem selection to the opposite pane |
+| `F6` | Move to the opposite pane and optionally rename a single file |
 | `F7` | Create one directory in the active writable filesystem folder |
 | `F8` | Review recoverable Trash or explicitly confirmed permanent deletion |
 | `F9` | Toggle the command reference menu |

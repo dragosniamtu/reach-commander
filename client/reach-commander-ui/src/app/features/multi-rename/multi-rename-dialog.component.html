@@ -204,7 +204,7 @@
           type="button"
           data-testid="rename-undo"
           [disabled]="!store.canUndo()"
-          (click)="undo()"
+          (click)="store.undo()"
         >
           Undo
         </button>
@@ -213,7 +213,7 @@
           class="primary"
           data-testid="rename-start"
           [disabled]="!store.canExecute()"
-          (click)="start()"
+          (click)="store.execute()"
         >
           Start
         </button>

@@ -46,6 +46,70 @@ public sealed class FileOperationsApiTests(ReachCommanderApiFactory factory)
     }
 
     [Fact]
+    public async Task Move_uses_the_previewed_file_name_without_touching_the_old_name_at_destination()
+    {
+        var original = $"source-{Guid.NewGuid():N}.txt";
+        var renamed = $"Fișier nou-{Guid.NewGuid():N}.srt";
+        var source = Path.Combine(factory.MediaRoot, original);
+        var existing = Path.Combine(factory.DownloadsRoot, "Complete", original);
+        await File.WriteAllTextAsync(source, "move-data");
+        await File.WriteAllTextAsync(existing, "keep-data");
+        using var client = factory.CreateClient();
+
+        var response = await client.PostAsJsonAsync("/api/file-operations/preview", new
+        {
+            kind = "move",
+            sourceId = "media",
+            logicalPaths = new[] { $"/{original}" },
+            destinationSourceId = "downloads",
+            destinationLogicalDirectory = "/Complete",
+            destinationFileName = renamed,
+        });
+        response.EnsureSuccessStatusCode();
+        var preview = await response.Content.ReadFromJsonAsync<PreviewResponse>();
+        Assert.Equal(renamed, preview!.DestinationFileName);
+        Assert.True(File.Exists(source));
+
+        var submit = await client.PostAsJsonAsync("/api/file-operations",
+            new { planId = preview.PlanId, resolutions = Array.Empty<object>() });
+        Assert.Equal(HttpStatusCode.Accepted, submit.StatusCode);
+        var queued = await submit.Content.ReadFromJsonAsync<StatusResponse>();
+        var terminal = await WaitForTerminalAsync(client, queued!.OperationId);
+
+        Assert.Equal("completed", terminal.Phase);
+        Assert.False(File.Exists(source));
+        Assert.Equal("keep-data", await File.ReadAllTextAsync(existing));
+        Assert.Equal("move-data", await File.ReadAllTextAsync(
+            Path.Combine(factory.DownloadsRoot, "Complete", renamed)));
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("../escape.txt")]
+    [InlineData("folder/file.txt")]
+    [InlineData("folder\\file.txt")]
+    [InlineData(".reachcommander-trash")]
+    [InlineData("CON.txt")]
+    public async Task Move_rejects_invalid_destination_file_names(string name)
+    {
+        var original = $"source-{Guid.NewGuid():N}.txt";
+        await File.WriteAllTextAsync(Path.Combine(factory.MediaRoot, original), "move-data");
+        using var client = factory.CreateClient();
+        var response = await client.PostAsJsonAsync("/api/file-operations/preview", new
+        {
+            kind = "move",
+            sourceId = "media",
+            logicalPaths = new[] { $"/{original}" },
+            destinationSourceId = "downloads",
+            destinationLogicalDirectory = "/Complete",
+            destinationFileName = name,
+        });
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        var problem = await response.Content.ReadFromJsonAsync<ProblemResponse>();
+        Assert.Equal("invalid_destination_file_name", problem!.Code);
+    }
+
+    [Fact]
     public async Task Missing_conflict_resolution_returns_sanitized_conflict()
     {
         var name = $"conflict-{Guid.NewGuid():N}.txt";
@@ -93,7 +157,7 @@ public sealed class FileOperationsApiTests(ReachCommanderApiFactory factory)
         }
     }
 
-    internal sealed record PreviewResponse(Guid PlanId);
+    internal sealed record PreviewResponse(Guid PlanId, string? DestinationFileName);
     internal sealed record StatusResponse(Guid OperationId, string Phase);
     private sealed record ProblemResponse(string Code);
 }

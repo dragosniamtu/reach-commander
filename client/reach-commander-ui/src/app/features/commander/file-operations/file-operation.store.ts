@@ -13,6 +13,7 @@ import {
 } from '../../../core/state/file-operation.models';
 
 const pollMilliseconds = 750;
+const fileNamePreviewDelay = 250;
 const terminalPhases = new Set<FileOperationStatusDto['phase']>([
   'completed',
   'completedWithErrors',
@@ -39,7 +40,7 @@ export const FILE_OPERATION_SCHEDULER = new InjectionToken<FileOperationSchedule
 
 export type FileOperationDialog = 'closed' | 'confirm' | 'progress';
 export type FileOperationPresentation = 'modal' | 'background';
-export type FileOperationTerminalHandler = (
+export type FileOperationRefreshHandler = (
   status: FileOperationStatusDto,
   context: CapturedFileOperationContext | null,
 ) => void;
@@ -48,6 +49,7 @@ export type FileOperationTerminalHandler = (
 export class FileOperationStore {
   private readonly contextState = signal<CapturedFileOperationContext | null>(null);
   private readonly destinationState = signal('/');
+  private readonly destinationFileNameState = signal<string | null>(null);
   private readonly dialogState = signal<FileOperationDialog>('closed');
   private readonly presentationState = signal<FileOperationPresentation>('modal');
   private readonly previewState = signal<FileOperationPreviewDto | null>(null);
@@ -63,12 +65,14 @@ export class FileOperationStore {
   private pollHandle: unknown | null = null;
   private pollGeneration = 0;
   private previewSequence = 0;
+  private previewHandle: unknown | null = null;
   private lifecycleGeneration = 0;
   private disposed = false;
-  private terminalHandler: FileOperationTerminalHandler | null = null;
+  private refreshHandler: FileOperationRefreshHandler | null = null;
 
   readonly context = this.contextState.asReadonly();
   readonly destination = this.destinationState.asReadonly();
+  readonly destinationFileName = this.destinationFileNameState.asReadonly();
   readonly dialog = this.dialogState.asReadonly();
   readonly presentation = this.presentationState.asReadonly();
   readonly preview = this.previewState.asReadonly();
@@ -99,8 +103,8 @@ export class FileOperationStore {
     destroyRef.onDestroy(() => this.dispose());
   }
 
-  setTerminalHandler(handler: FileOperationTerminalHandler): void {
-    this.terminalHandler = handler;
+  setRefreshHandler(handler: FileOperationRefreshHandler): void {
+    this.refreshHandler = handler;
   }
 
   async open(
@@ -110,28 +114,23 @@ export class FileOperationStore {
     const captured = freezeFileOperationContext({ ...context, kind });
     this.contextState.set(captured);
     this.destinationState.set(captured.destinationLogicalDirectory);
+    this.destinationFileNameState.set(kind === 'move' ? captured.singleFileName ?? null : null);
     this.dialogState.set('confirm');
     this.presentationState.set('modal');
-    this.previewState.set(null);
-    this.conflictDecisionState.set(new Map());
-    this.errorState.set(null);
-    await this.requestPreview(captured, captured.destinationLogicalDirectory);
+    await this.refreshPreview();
   }
 
   async setDestination(destination: string): Promise<void> {
-    const normalized = normalizeLogicalPath(destination);
-    const context = this.context();
-    this.previewSequence += 1;
-    this.destinationState.set(normalized ?? destination);
-    this.previewState.set(null);
-    this.conflictDecisionState.set(new Map());
-    if (!normalized || !context) {
-      this.busyState.set(false);
-      this.errorState.set(normalized ? null : 'Enter a valid destination path.');
+    this.destinationState.set(normalizeLogicalPath(destination) ?? destination);
+    await this.refreshPreview();
+  }
+
+  setDestinationFileName(fileName: string): void {
+    if (this.destinationFileName() === null || this.destinationFileName() === fileName) {
       return;
     }
-
-    await this.requestPreview(context, normalized);
+    this.destinationFileNameState.set(fileName);
+    void this.refreshPreview(true);
   }
 
   setConflictDecision(
@@ -254,6 +253,8 @@ export class FileOperationStore {
   async acknowledge(operationId: string): Promise<void> {
     try {
       await this.api.acknowledgeFileOperation(operationId);
+      const task = this.activeTask();
+      const context = this.contextsByOperation.get(operationId) ?? null;
       this.taskState.update((tasks) =>
         tasks.filter((candidate) => candidate.operationId !== operationId),
       );
@@ -262,6 +263,9 @@ export class FileOperationStore {
       if (this.activeOperationId() === operationId) {
         this.activeOperationIdState.set(null);
         this.dialogState.set('closed');
+        if (task && isTerminal(task)) {
+          this.refreshHandler?.(task, context);
+        }
       }
       this.schedulePollIfNeeded();
     } catch (error: unknown) {
@@ -286,41 +290,76 @@ export class FileOperationStore {
 
   closeConfirmation(): void {
     if (this.dialog() === 'confirm') {
-      this.previewSequence += 1;
+      this.invalidatePreview();
       this.dialogState.set('closed');
       this.contextState.set(null);
-      this.previewState.set(null);
-      this.conflictDecisionState.set(new Map());
-      this.errorState.set(null);
-      this.busyState.set(false);
+      this.destinationFileNameState.set(null);
     }
   }
 
   resetProtectedState(): void {
     this.lifecycleGeneration += 1;
-    this.previewSequence += 1;
+    this.invalidatePreview();
     this.invalidatePolling();
     this.contextState.set(null);
     this.destinationState.set('/');
+    this.destinationFileNameState.set(null);
     this.dialogState.set('closed');
     this.presentationState.set('modal');
-    this.previewState.set(null);
     this.taskState.set([]);
-    this.conflictDecisionState.set(new Map());
-    this.busyState.set(false);
-    this.errorState.set(null);
     this.activeOperationIdState.set(null);
     this.contextsByOperation.clear();
     this.terminalNotified.clear();
   }
 
+  private invalidatePreview(): void {
+    this.previewSequence += 1;
+    if (this.previewHandle !== null) {
+      this.scheduler.cancel(this.previewHandle);
+      this.previewHandle = null;
+    }
+    this.previewState.set(null);
+    this.conflictDecisionState.set(new Map());
+    this.busyState.set(false);
+    this.errorState.set(null);
+  }
+
+  private async refreshPreview(debounce = false): Promise<void> {
+    this.invalidatePreview();
+    const context = this.context();
+    if (!context || this.dialog() !== 'confirm') return;
+
+    const destination = this.destination();
+    if (!normalizeLogicalPath(destination)) {
+      this.errorState.set('Enter a valid destination path.');
+      return;
+    }
+
+    const name = this.destinationFileName();
+    const renamed = name !== null && name !== context.singleFileName;
+    if (renamed && (!name.trim() || name === '.' || name === '..' || /[\\/]/.test(name))) {
+      this.errorState.set('Enter a file name without a folder path.');
+      return;
+    }
+
+    this.busyState.set(true);
+    const request = () => this.requestPreview(context, destination, renamed ? name : undefined);
+    if (debounce) {
+      this.previewHandle = this.scheduler.schedule(() => {
+        this.previewHandle = null;
+        return request();
+      }, fileNamePreviewDelay);
+    } else {
+      await request();
+    }
+  }
+
   private async requestPreview(
     context: CapturedFileOperationContext,
     destination: string,
+    destinationFileName?: string,
   ): Promise<void> {
-    const sequence = ++this.previewSequence;
-    this.busyState.set(true);
-    this.errorState.set(null);
+    const sequence = this.previewSequence;
     try {
       const result = await this.api.previewFileOperation({
         kind: context.kind,
@@ -328,10 +367,14 @@ export class FileOperationStore {
         logicalPaths: context.logicalPaths,
         destinationSourceId: context.destinationSourceId,
         destinationLogicalDirectory: destination,
+        ...(destinationFileName !== undefined && { destinationFileName }),
       });
       if (sequence === this.previewSequence && this.dialog() === 'confirm') {
+        if (destinationFileName !== undefined && result.destinationFileName !== destinationFileName) {
+          this.errorState.set('The server did not confirm the new file name. Update ReachCommander or use the original name.');
+          return;
+        }
         this.previewState.set(result);
-        this.conflictDecisionState.set(new Map());
       }
     } catch (error: unknown) {
       if (sequence === this.previewSequence && this.dialog() === 'confirm') {
@@ -364,10 +407,12 @@ export class FileOperationStore {
     if (isTerminal(status) && !this.terminalNotified.has(status.operationId) &&
         (!previous || !isTerminal(previous))) {
       this.terminalNotified.add(status.operationId);
-      this.terminalHandler?.(
-        status,
-        context ?? this.contextsByOperation.get(status.operationId) ?? null,
-      );
+      // A visible result refreshes on OK. Background tasks may never be opened.
+      const showingResult = this.dialog() === 'progress' && this.presentation() === 'modal' &&
+        this.activeOperationId() === status.operationId;
+      if (!showingResult) {
+        this.refreshHandler?.(status, context ?? this.contextsByOperation.get(status.operationId) ?? null);
+      }
     }
     if (schedule) {
       this.schedulePollIfNeeded();
@@ -431,7 +476,7 @@ export class FileOperationStore {
   private dispose(): void {
     this.disposed = true;
     this.lifecycleGeneration += 1;
-    this.previewSequence += 1;
+    this.invalidatePreview();
     this.invalidatePolling();
   }
 }

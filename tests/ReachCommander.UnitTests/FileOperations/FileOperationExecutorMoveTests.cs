@@ -37,7 +37,8 @@ public sealed class FileOperationExecutorMoveTests : IDisposable
             sources,
             inspector,
             new JsonFileOperationPlanStore(dataPaths),
-            TimeProvider.System);
+            TimeProvider.System,
+            new());
         _fileSystem = new MoveTestFileSystem(
             new LocalFileOperationFileSystem(),
             _sourceRoot,
@@ -87,6 +88,23 @@ public sealed class FileOperationExecutorMoveTests : IDisposable
         Assert.False(File.Exists(Path.Combine(_sourceRoot, "game.iso")));
         Assert.Equal("bytes", await File.ReadAllTextAsync(Path.Combine(_destinationRoot, "game.iso")));
         Assert.Equal(["commit:/game.iso", "delete-source:/game.iso"], _fileSystem.MutationOrder);
+    }
+
+    [Fact]
+    public async Task Cross_device_move_uses_the_edited_name_for_unique_name_conflicts()
+    {
+        await File.WriteAllTextAsync(Path.Combine(_sourceRoot, "game.iso"), "bytes");
+        await File.WriteAllTextAsync(Path.Combine(_destinationRoot, "backup.iso"), "keep");
+        _fileSystem.ForceSourceMovesCrossDevice = true;
+
+        var result = await StartMoveAsync(
+            ["/game.iso"], FileOperationConflictDecision.CreateUniqueName, "backup.iso");
+
+        Assert.Equal(FileOperationPhase.Completed, result.Phase);
+        Assert.False(File.Exists(Path.Combine(_sourceRoot, "game.iso")));
+        Assert.Equal("keep", await File.ReadAllTextAsync(Path.Combine(_destinationRoot, "backup.iso")));
+        Assert.Equal("bytes", await File.ReadAllTextAsync(Path.Combine(_destinationRoot, "backup (2).iso")));
+        Assert.Equal("/backup (2).iso", Assert.Single(result.Outcomes).DestinationLogicalPath);
     }
 
     [Fact]
@@ -156,10 +174,11 @@ public sealed class FileOperationExecutorMoveTests : IDisposable
 
     private async Task<FileOperationStatus> StartMoveAsync(
         IReadOnlyList<string> paths,
-        FileOperationConflictDecision decision = FileOperationConflictDecision.Overwrite)
+        FileOperationConflictDecision decision = FileOperationConflictDecision.Overwrite,
+        string? destinationFileName = null)
     {
         var preview = await _planner.PreviewAsync(
-            new(FileOperationKind.Move, "source", paths, "destination", "/"),
+            new(FileOperationKind.Move, "source", paths, "destination", "/", destinationFileName),
             default);
         var plan = await _planner.GetValidatedPlanAsync(preview.PlanId, default);
         var resolutions = preview.Conflicts

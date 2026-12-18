@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Get help with Reach Commander for macOS, including file access, keyboard shortcuts, USB devices, server connections and transfers.">
+  <title>Mac support · Reach Commander</title>
+  <link rel="icon" href="icon.png">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header><nav aria-label="Main">
+    <a class="brand" href="./"><img src="icon.png" width="46" height="46" alt="">Reach Commander</a>
+    <a href="privacy/">Privacy policy</a>
+  </nav></header>
+  <main>
+    <p class="label">Reach Commander for macOS</p>
+    <h1>Mac support</h1>
+    <p class="lead">Start with <strong>Add Source</strong>. Choose a folder or drive in the macOS picker, then use the menus above the two panes to choose where to work.</p>
+    <section class="contact">
+      <h2>Need help?</h2>
+      <p>Email <a href="mailto:bradutz01@yahoo.com?subject=Reach%20Commander%20for%20Mac%20support">bradutz01@yahoo.com</a> with your macOS version, app version and the steps that led to the issue. Remove private names and paths from screenshots. Keep passwords, keys and personal files out of your message.</p>
+    </section>
+    <h2>Working with two panes</h2>
+    <p>Click a file to activate its pane. The highlighted border shows which side receives commands. Open your destination on the other side, then return to the source before copying or moving.</p>
+    <dl>
+      <dt>Tab</dt><dd>Switch panes</dd>
+      <dt>Space</dt><dd>Open Quick Look for supported files</dd>
+      <dt>F3</dt><dd>Preview an image, a PDF or a text file</dd>
+      <dt>F5 / F6</dt><dd>Review a copy or move to the opposite pane</dd>
+      <dt>Control M</dt><dd>Preview a batch rename</dd>
+      <dt>F9</dt><dd>Open the command reference</dd>
+    </dl>
+    <p>On some keyboards you’ll need to hold Fn or the Globe key when pressing a function key.</p>
+    <h2>Common questions</h2>
+    <details><summary>Why can’t I open a folder?</summary>
+      <p>Reconnect the drive if needed. Use Add Source to select the folder again and grant macOS access. Check that the destination drive is writable before you copy.</p>
+    </details>
+    <details><summary>How do I connect an iPhone or iPad?</summary>
+      <p>Unlock your device, connect it with a USB data cable and accept the Trust prompt. In the network menu, choose Connect Server or Device, then iPhone / iPad USB. Select your device and connect.</p>
+      <p>Apps shows documents shared through File Sharing. Photos and Videos allow imports of locally available media. If an original is stored only in iCloud, download it to the device first. Private app folders and system files are inaccessible.</p>
+    </details>
+    <details><summary>Why is my Android device missing?</summary>
+      <p>Unlock it, select File Transfer or MTP in the USB notification and close other apps using the device. Try a data cable, then choose Android / MTP USB in the connection window.</p>
+    </details>
+    <details><summary>Which server settings should I use?</summary>
+      <p>Ask your host which protocol it supports. For explicit FTPS, select FTP / FTPS and Explicit TLS, usually on port 21. For SFTP, choose your SSH identity and a known hosts file with a verified host key. Plain FTP sends credentials and files without encryption.</p>
+    </details>
+    <details><summary>What happens if a transfer stops?</summary>
+      <p>Open Transfer Queue from the network menu. Check the destination for completed files, reconnect any missing source, then use Review Again when available. Retries start a fresh copy. The queue pause button holds the next job while the current job continues.</p>
+    </details>
+  </main>
+  <footer>Reach Commander for Mac <a href="privacy/">Privacy policy</a></footer>
+</body>
+</html>

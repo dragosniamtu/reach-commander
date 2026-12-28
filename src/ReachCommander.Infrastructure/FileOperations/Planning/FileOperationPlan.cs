@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using ReachCommander.Application.FileOperations;
 using ReachCommander.Infrastructure.Mutations;
 
@@ -26,4 +27,6 @@ internal sealed record FileOperationPlan(
     string? TrashSourceScope,
     IReadOnlyList<FileOperationConflict> Conflicts,
     IReadOnlyList<DirectoryMutationTarget> LockTargets,
-    long? TotalBytes);
+    long? TotalBytes,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    string? DestinationCreationParent = null);

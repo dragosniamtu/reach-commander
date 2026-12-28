@@ -10,7 +10,7 @@ import {
   output,
 } from '@angular/core';
 import { A11yModule } from '@angular/cdk/a11y';
-import { HardwareMetricsState, SystemMetricsDto } from '../../core/api/api.models';
+import { GpuMetricsDto, HardwareMetricsState, SystemMetricsDto } from '../../core/api/api.models';
 import { ByteRatePipe } from '../../shared/pipes/byte-rate.pipe';
 import { FileSizePipe } from '../../shared/pipes/file-size.pipe';
 
@@ -30,9 +30,12 @@ export class SystemMetricsDetailsComponent implements AfterViewInit {
 
   @ViewChild('closeButton', { read: ElementRef }) private closeButton?: ElementRef<HTMLButtonElement>;
 
-  readonly unavailableCollectors = computed(() =>
-    this.snapshot()?.collectors.filter((collector) => collector.state !== 'success') ?? [],
-  );
+  readonly unavailableCollectors = computed(() => {
+    const snapshot = this.snapshot();
+    const hasNvidia = snapshot?.gpus.some((gpu) => gpu.vendor === 'NVIDIA' && this.hasReadings(gpu));
+    return snapshot?.collectors.filter((collector) => collector.state !== 'success' &&
+      !(collector.collector === 'nvidia-nvml' && hasNvidia)) ?? [];
+  });
   readonly sampledAge = computed(() => {
     const sampledAt = this.snapshot()?.sampledAt;
     if (!sampledAt) {
@@ -64,6 +67,11 @@ export class SystemMetricsDetailsComponent implements AfterViewInit {
     if (event.target === event.currentTarget) {
       this.close();
     }
+  }
+
+  hasReadings(gpu: GpuMetricsDto): boolean {
+    return gpu.utilizationPercent !== null || gpu.memoryUsedBytes !== null ||
+      gpu.memoryTotalBytes !== null || gpu.temperatureCelsius !== null;
   }
 
   percentage(value: number | null | undefined): string {

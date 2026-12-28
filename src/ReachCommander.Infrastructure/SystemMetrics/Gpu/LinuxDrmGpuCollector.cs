@@ -59,7 +59,7 @@ internal sealed class LinuxDrmGpuCollector(
                     Path.Combine(device, "vendor"),
                     cancellationToken);
                 var vendor = vendorText is null ? null : GpuVendorIds.Parse(vendorText);
-                if (vendor is not (GpuVendor.Amd or GpuVendor.Intel))
+                if (vendor is null)
                 {
                     continue;
                 }
@@ -82,9 +82,10 @@ internal sealed class LinuxDrmGpuCollector(
                 }
 
                 var thermal = await ReadThermalAsync(sysRoot, device, cancellationToken);
-                var ordinal = gpus.Count + 1;
                 var vendorName = GpuVendorIds.DisplayName(vendor.Value);
-                var vendorId = vendor.Value == GpuVendor.Amd ? "amd" : "intel";
+                // The sampler prefers NVML over a DRM entry with the same per-vendor ID.
+                var ordinal = gpus.Count(gpu => gpu.Vendor == vendorName) + 1;
+                var vendorId = vendorName.ToLowerInvariant();
                 gpus.Add(new GpuMetrics(
                     $"gpu-{vendorId}-{ordinal:D3}",
                     vendorName,
@@ -247,7 +248,7 @@ internal sealed class LinuxDrmGpuCollector(
         EnsureTrusted(sysRoot, path);
         try
         {
-            return await reader.ReadRequiredAsync(path, cancellationToken);
+            return await reader.ReadRequiredAsync(path, cancellationToken, 256);
         }
         catch (FileNotFoundException)
         {

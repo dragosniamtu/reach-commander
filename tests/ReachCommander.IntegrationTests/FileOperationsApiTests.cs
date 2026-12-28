@@ -46,6 +46,38 @@ public sealed class FileOperationsApiTests(ReachCommanderApiFactory factory)
     }
 
     [Fact]
+    public async Task Move_can_create_a_nested_destination_and_rename_in_one_approved_operation()
+    {
+        var sourceName = $"episode-{Guid.NewGuid():N}.mkv";
+        var series = $"Show-{Guid.NewGuid():N}";
+        var source = Path.Combine(factory.MediaRoot, sourceName);
+        var target = Path.Combine(factory.DownloadsRoot, "Complete", series);
+        await File.WriteAllTextAsync(source, "movie data");
+        using var client = factory.CreateClient();
+
+        var response = await client.PostAsJsonAsync("/api/file-operations/preview", new
+        {
+            kind = "move", sourceId = "media", logicalPaths = new[] { $"/{sourceName}" },
+            destinationSourceId = "downloads", destinationLogicalDirectory = $"/Complete/{series}/Season 1",
+            destinationFileName = "Pilot.mkv",
+        });
+        response.EnsureSuccessStatusCode();
+        var preview = await response.Content.ReadFromJsonAsync<PreviewResponse>();
+        Assert.True(preview!.WillCreateDestinationDirectory);
+        Assert.False(Directory.Exists(target));
+        Assert.True(File.Exists(source));
+
+        var submit = await client.PostAsJsonAsync("/api/file-operations",
+            new { planId = preview.PlanId, resolutions = Array.Empty<object>() });
+        Assert.Equal(HttpStatusCode.Accepted, submit.StatusCode);
+        var queued = await submit.Content.ReadFromJsonAsync<StatusResponse>();
+        var terminal = await WaitForTerminalAsync(client, queued!.OperationId);
+        Assert.Equal("completed", terminal.Phase);
+        Assert.False(File.Exists(source));
+        Assert.Equal("movie data", await File.ReadAllTextAsync(Path.Combine(target, "Season 1", "Pilot.mkv")));
+    }
+
+    [Fact]
     public async Task Move_uses_the_previewed_file_name_without_touching_the_old_name_at_destination()
     {
         var original = $"source-{Guid.NewGuid():N}.txt";
@@ -157,7 +189,7 @@ public sealed class FileOperationsApiTests(ReachCommanderApiFactory factory)
         }
     }
 
-    internal sealed record PreviewResponse(Guid PlanId, string? DestinationFileName);
+    internal sealed record PreviewResponse(Guid PlanId, string? DestinationFileName, bool WillCreateDestinationDirectory);
     internal sealed record StatusResponse(Guid OperationId, string Phase);
     private sealed record ProblemResponse(string Code);
 }

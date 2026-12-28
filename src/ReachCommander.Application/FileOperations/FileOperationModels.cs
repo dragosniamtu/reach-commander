@@ -69,7 +69,8 @@ public sealed record FileOperationPreview(
     long? TotalBytes,
     IReadOnlyList<FileOperationConflict> Conflicts,
     IReadOnlyList<string> Warnings,
-    string? DestinationFileName = null);
+    string? DestinationFileName = null,
+    bool WillCreateDestinationDirectory = false);
 
 public sealed record FileOperationConflictResolution(
     Guid ConflictId,

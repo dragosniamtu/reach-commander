@@ -48,17 +48,16 @@ internal sealed class FileOperationPlanner(
 
         var sourcePaths = NormalizeSelection(request.LogicalPaths);
         var destinationDirectory = NormalizeLogicalPath(request.DestinationLogicalDirectory);
-        var destinationSnapshot = await inspector.GetRequiredAsync(
-            destination.Id,
-            destinationDirectory,
-            cancellationToken);
-        RequireSupported(destinationSnapshot, requireDirectory: true);
+        var existingDirectory = await InspectDestinationAsync(
+            request.Kind, destination.Id, destinationDirectory, cancellationToken);
+        var createDestination = existingDirectory != destinationDirectory;
 
         var planned = new List<PlannedFileOperationEntry>();
         var conflicts = new List<FileOperationConflict>();
         var lockTargets = new List<DirectoryMutationTarget>
         {
-            new(destination.Id, destinationDirectory),
+            // The nearest existing parent also protects all new children under the mutation lock.
+            new(destination.Id, existingDirectory),
         };
         long totalBytes = 0;
         var allBytesKnown = true;
@@ -118,7 +117,7 @@ internal sealed class FileOperationPlanner(
         {
             var availableBytes = await inspector.GetAvailableBytesAsync(
                 destination.Id,
-                destinationDirectory,
+                existingDirectory,
                 cancellationToken);
             if (availableBytes is not null && totalBytes > availableBytes.Value)
             {
@@ -141,7 +140,8 @@ internal sealed class FileOperationPlanner(
             null,
             conflicts.AsReadOnly(),
             lockTargets.Distinct().ToArray(),
-            allBytesKnown ? totalBytes : null);
+            allBytesKnown ? totalBytes : null,
+            createDestination ? existingDirectory : null);
         await planStore.SaveAsync(plan, cancellationToken);
         return new FileOperationPreview(
             plan.PlanId,
@@ -155,7 +155,50 @@ internal sealed class FileOperationPlanner(
             plan.TotalBytes,
             conflicts.AsReadOnly(),
             [],
-            request.DestinationFileName);
+            request.DestinationFileName,
+            createDestination);
+    }
+
+    private async Task<string> InspectDestinationAsync(
+        FileOperationKind kind,
+        string sourceId,
+        string directory,
+        CancellationToken cancellationToken)
+    {
+        var destination = kind == FileOperationKind.Move && directory != "/"
+            ? await inspector.TryGetAsync(sourceId, directory, cancellationToken)
+            : await inspector.GetRequiredAsync(sourceId, directory, cancellationToken);
+        if (destination is not null)
+        {
+            RequireSupported(destination, requireDirectory: true);
+            return directory;
+        }
+
+        // A missing move destination is only a plan. Validate all new components
+        // with the same rules as MkDir without touching the filesystem.
+        var parent = "/";
+        var missing = false;
+        foreach (var name in directory.Split('/', StringSplitOptions.RemoveEmptyEntries))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (!missing)
+            {
+                var child = Join(parent, name);
+                var existing = await inspector.TryGetAsync(sourceId, child, cancellationToken);
+                if (existing is not null)
+                {
+                    RequireSupported(existing, requireDirectory: true);
+                    parent = child;
+                    continue;
+                }
+                missing = true;
+            }
+            if (!nameValidator.Validate(name).IsValid)
+            {
+                throw new InvalidDirectoryNameException();
+            }
+        }
+        return parent;
     }
 
     internal async Task<FileOperationPlan> GetValidatedPlanAsync(

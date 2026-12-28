@@ -33,7 +33,7 @@ chmod 0700 "$INSTALL_WORKDIR"
 trap 'rm -rf -- "$INSTALL_WORKDIR"' EXIT
 cd "$INSTALL_WORKDIR"
 
-REACHCOMMANDER_VERSION=v1.8.0
+REACHCOMMANDER_VERSION=v1.9.0
 REACHCOMMANDER_RELEASE_URL="https://github.com/dragosniamtu/reach-commander/releases/download/${REACHCOMMANDER_VERSION}"
 
 curl --fail --location --output reachcommander-installer.tar.gz \
@@ -301,6 +301,28 @@ sudo reachcommander restart
 ```
 
 Run `sudo reachcommander doctor` after changing host mounts, permissions, the proxy bind address, CPU limit, or Docker. It validates the local deployment files, exact installer environment, Compose model, source metadata, the exact application-data allowlist and its host ownership/modes, authentication JSON, image state, port, CPU ceiling, and container health without changing the deployment. Read/write/traverse access is checked as the configured numeric runtime identity inside the running container at the fixed `/data` mount, which is where the application actually accesses the bind-mounted data. The root-owned `/opt/reachcommander` directory remains protected and does not need to be traversable by the container identity. The allowlist covers account state, Data Protection keys, and ReachCommander's durable file-operation plans and status records. A missing account is a warning that first-run setup mode is active; malformed account state is a failure whose contents are never printed.
+
+### System metrics
+
+Open **Menu → System metrics** to see disks and their partitions. Multiple mapped directories on one partition share a single reading. Usage is available when the container can access a filesystem on that device. Other partitions show their size only. No additional disk mounts are required.
+
+For NVIDIA, [upgrade the host tools without reconfiguration](#upgrade-host-tools-without-reconfiguration) once when upgrading from a release without host GPU sampling. An application image update alone leaves the host helper unchanged. The application prefers direct NVML readings when available.
+
+When the updater service starts with both `/usr/bin/nvidia-smi` and `/dev/nvidiactl` present, it runs a fixed read-only query as UID and GID 65534 every five seconds. It shares only the latest timestamp, GPU name, utilization, memory usage and capacity, and temperature through the existing read-only runtime mount. Samples expire after 15 seconds. The application and subtitle worker need no access to GPU devices. Subtitle processing remains CPU-only.
+
+If NVIDIA readings are missing, check the following on the host. A driver or permissions issue can leave some or all counters unavailable.
+
+```bash
+sudo -u nobody -g nogroup /usr/bin/nvidia-smi --query-gpu=name,utilization.gpu,memory.used,memory.total,temperature.gpu --format=csv,noheader,nounits
+sudo stat /run/reachcommander-updater/nvidia.json
+```
+
+Polling can wake a discrete GPU and increase laptop power use. To disable host polling, use `sudo systemctl edit reachcommander-updater.service`, add the following override, then run `sudo systemctl restart reachcommander-updater.service` when no update is in progress.
+
+```ini
+[Service]
+Environment=REACHCOMMANDER_NVIDIA_METRICS=0
+```
 
 ### Manage sources from the UI
 

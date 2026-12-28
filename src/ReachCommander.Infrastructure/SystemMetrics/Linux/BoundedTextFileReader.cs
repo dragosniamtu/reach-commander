@@ -6,7 +6,8 @@ internal sealed class BoundedTextFileReader
 
     public async ValueTask<string> ReadRequiredAsync(
         string path,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        int maximumCharacters = MaximumFileCharacters)
     {
         await using var stream = new FileStream(
             path,
@@ -16,10 +17,10 @@ internal sealed class BoundedTextFileReader
             bufferSize: 4096,
             FileOptions.Asynchronous | FileOptions.SequentialScan);
         using var reader = new StreamReader(stream);
-        var buffer = new char[MaximumFileCharacters + 1];
+        var buffer = new char[maximumCharacters + 1];
         var count = await reader.ReadBlockAsync(buffer.AsMemory(), cancellationToken);
 
-        if (count > MaximumFileCharacters)
+        if (count > maximumCharacters)
         {
             throw new InvalidDataException("Hardware metrics input exceeds its read limit.");
         }

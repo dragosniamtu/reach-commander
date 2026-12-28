@@ -13,7 +13,7 @@ import {
 } from '../../../core/state/file-operation.models';
 
 const pollMilliseconds = 750;
-const fileNamePreviewDelay = 250;
+const movePathPreviewDelay = 250;
 const terminalPhases = new Set<FileOperationStatusDto['phase']>([
   'completed',
   'completedWithErrors',
@@ -49,7 +49,6 @@ export type FileOperationRefreshHandler = (
 export class FileOperationStore {
   private readonly contextState = signal<CapturedFileOperationContext | null>(null);
   private readonly destinationState = signal('/');
-  private readonly destinationFileNameState = signal<string | null>(null);
   private readonly dialogState = signal<FileOperationDialog>('closed');
   private readonly presentationState = signal<FileOperationPresentation>('modal');
   private readonly previewState = signal<FileOperationPreviewDto | null>(null);
@@ -72,7 +71,23 @@ export class FileOperationStore {
 
   readonly context = this.contextState.asReadonly();
   readonly destination = this.destinationState.asReadonly();
-  readonly destinationFileName = this.destinationFileNameState.asReadonly();
+  // Keep the text being edited separate from the normalized route used for preview.
+  readonly target = computed(() => {
+    const context = this.context();
+    const input = this.destination();
+    if (context?.kind !== 'move' || !context.singleFileName) {
+      const directory = context?.kind === 'move' && !input.trim() ? null : normalizeLogicalPath(input);
+      return { directory, fileName: null, path: directory ?? input };
+    }
+
+    const path = input.replaceAll('\\', '/');
+    const start = path.lastIndexOf('/') + 1;
+    const directory = start === 0
+      ? context.destinationLogicalDirectory
+      : normalizeLogicalPath(path.slice(0, start));
+    const fileName = path.slice(start);
+    return { directory, fileName, path: directory ? joinFilePath(directory, fileName) : input };
+  });
   readonly dialog = this.dialogState.asReadonly();
   readonly presentation = this.presentationState.asReadonly();
   readonly preview = this.previewState.asReadonly();
@@ -113,24 +128,18 @@ export class FileOperationStore {
   ): Promise<void> {
     const captured = freezeFileOperationContext({ ...context, kind });
     this.contextState.set(captured);
-    this.destinationState.set(captured.destinationLogicalDirectory);
-    this.destinationFileNameState.set(kind === 'move' ? captured.singleFileName ?? null : null);
+    this.destinationState.set(kind === 'move' && captured.singleFileName
+      ? joinFilePath(captured.destinationLogicalDirectory, captured.singleFileName)
+      : captured.destinationLogicalDirectory);
     this.dialogState.set('confirm');
     this.presentationState.set('modal');
     await this.refreshPreview();
   }
 
   async setDestination(destination: string): Promise<void> {
-    this.destinationState.set(normalizeLogicalPath(destination) ?? destination);
-    await this.refreshPreview();
-  }
-
-  setDestinationFileName(fileName: string): void {
-    if (this.destinationFileName() === null || this.destinationFileName() === fileName) {
-      return;
-    }
-    this.destinationFileNameState.set(fileName);
-    void this.refreshPreview(true);
+    const moving = this.context()?.kind === 'move';
+    this.destinationState.set(moving ? destination : normalizeLogicalPath(destination) ?? destination);
+    await this.refreshPreview(moving);
   }
 
   setConflictDecision(
@@ -293,7 +302,7 @@ export class FileOperationStore {
       this.invalidatePreview();
       this.dialogState.set('closed');
       this.contextState.set(null);
-      this.destinationFileNameState.set(null);
+      this.destinationState.set('/');
     }
   }
 
@@ -303,7 +312,6 @@ export class FileOperationStore {
     this.invalidatePolling();
     this.contextState.set(null);
     this.destinationState.set('/');
-    this.destinationFileNameState.set(null);
     this.dialogState.set('closed');
     this.presentationState.set('modal');
     this.taskState.set([]);
@@ -329,26 +337,25 @@ export class FileOperationStore {
     const context = this.context();
     if (!context || this.dialog() !== 'confirm') return;
 
-    const destination = this.destination();
-    if (!normalizeLogicalPath(destination)) {
+    const { directory, fileName } = this.target();
+    if (!directory) {
       this.errorState.set('Enter a valid destination path.');
       return;
     }
 
-    const name = this.destinationFileName();
-    const renamed = name !== null && name !== context.singleFileName;
-    if (renamed && (!name.trim() || name === '.' || name === '..' || /[\\/]/.test(name))) {
-      this.errorState.set('Enter a file name without a folder path.');
+    if (fileName !== null && (!fileName.trim() || fileName === '.' || fileName === '..' || fileName.includes('\0'))) {
+      this.errorState.set('Enter a file name at the end of the destination path.');
       return;
     }
 
     this.busyState.set(true);
-    const request = () => this.requestPreview(context, destination, renamed ? name : undefined);
+    const renamed = fileName !== null && fileName !== context.singleFileName;
+    const request = () => this.requestPreview(context, directory, renamed ? fileName : undefined);
     if (debounce) {
       this.previewHandle = this.scheduler.schedule(() => {
         this.previewHandle = null;
         return request();
-      }, fileNamePreviewDelay);
+      }, movePathPreviewDelay);
     } else {
       await request();
     }
@@ -483,6 +490,10 @@ export class FileOperationStore {
 
 function isTerminal(status: FileOperationStatusDto): boolean {
   return terminalPhases.has(status.phase);
+}
+
+function joinFilePath(directory: string, fileName: string): string {
+  return directory === '/' ? '/' + fileName : directory + '/' + fileName;
 }
 
 function safeError(error: unknown): string {

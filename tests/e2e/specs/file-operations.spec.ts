@@ -1,5 +1,5 @@
 import { openApplicationMenu } from '../support/application-menu';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 
@@ -16,7 +16,8 @@ test.describe.serial('file operations', () => {
     await page.keyboard.press('F5');
     const confirmation = page.getByTestId('copy-move-dialog');
     await expect(confirmation).toContainText('2 items');
-    await expect(confirmation.getByLabel('File name', { exact: true })).toHaveCount(0);
+    await expect(confirmation.getByLabel('Destination path', { exact: true })).toHaveValue('/File Ops/Copy Target');
+    await expect(confirmation.getByRole('button', { name: 'Edit name' })).toHaveCount(0);
     await expect(confirmation).toContainText('media:/File Ops/Copy Target');
     const conflict = confirmation.getByLabel('Conflict action for alpha.bin');
     await expect(conflict).toBeFocused();
@@ -69,39 +70,73 @@ test.describe.serial('file operations', () => {
     const target = join(process.env['REACHCOMMANDER_E2E_MEDIA_ROOT']!, 'File Ops', 'Move Target');
     writeFileSync(join(source, 'episode.mkv'), 'movie data');
     writeFileSync(join(target, 'taken.mkv'), 'keep this');
-    mkdirSync(join(target, 'Season 1'));
+    mkdirSync(join(target, 'Existing folder'));
     const { left, right } = await openCommander(page);
     await openNested(left, ['File Ops', 'Move Source'], 'Downloads');
     await openNested(right, ['File Ops', 'Move Target'], 'Media');
     await left.locator('tr[data-path="/File Ops/Move Source/episode.mkv"]').click();
     await page.keyboard.press('F6');
     const dialog = page.getByTestId('copy-move-dialog');
-    const name = dialog.getByLabel('File name', { exact: true });
+    const destination = dialog.getByLabel('Destination path and file name', { exact: true });
     const start = dialog.getByRole('button', { name: 'Start', exact: true });
     await expect(start).toBeFocused();
-    await expect(name).toHaveValue('episode.mkv');
+    await expect(destination).toHaveValue('/File Ops/Move Target/episode.mkv');
+    await dialog.getByRole('button', { name: 'Edit name' }).click();
+    await page.keyboard.type('taken');
+    await expect(destination).toHaveValue('/File Ops/Move Target/taken.mkv');
+    await expect(dialog.getByLabel('Conflict action for taken.mkv')).toBeVisible();
+    await expect(destination).toBeFocused();
+    await expect(start).toBeDisabled();
 
-    await name.fill('../bad.mkv');
+    await destination.fill('../bad.mkv');
     await expect(dialog.getByRole('alert')).toBeVisible();
     await expect(start).toBeDisabled();
-    await name.fill('Season 1');
+    await destination.fill('Existing folder');
     await expect(dialog.getByRole('alert')).toContainText('A folder already has that name');
-    await expect(name).toBeFocused();
+    await expect(destination).toBeFocused();
     await expect(start).toBeDisabled();
-    await name.fill('taken.mkv');
-    await expect(dialog.getByLabel('Conflict action for taken.mkv')).toBeVisible();
-    await expect(name).toBeFocused();
-    await expect(start).toBeDisabled();
-    await name.fill('Pilot.mkv');
+    await destination.fill('/File Ops/Move Target/Season 1/Pilot.mkv');
     await expect(start).toBeEnabled();
-    await expect(name).toBeFocused();
-    await name.press('Enter');
+    await expect(destination).toBeFocused();
+    await expect(dialog).toContainText('media:/File Ops/Move Target/Season 1/Pilot.mkv');
+    await expect(dialog).toContainText('Will create /File Ops/Move Target/Season 1 when the move starts.');
+    expect(existsSync(join(target, 'Season 1'))).toBe(false);
+    await destination.press('Enter');
     await finishVisibleTask(page);
 
     await expect(left.getByText('episode.mkv', { exact: true })).toHaveCount(0);
+    await right.locator('tr[data-path="/File Ops/Move Target/Season 1"]').dblclick();
     await expect(right.getByText('Pilot.mkv', { exact: true })).toBeVisible();
-    expect(readFileSync(join(target, 'Pilot.mkv'), 'utf8')).toBe('movie data');
+    expect(readFileSync(join(target, 'Season 1', 'Pilot.mkv'), 'utf8')).toBe('movie data');
     expect(readFileSync(join(target, 'taken.mkv'), 'utf8')).toBe('keep this');
+  });
+
+  test('moves a folder into a newly typed destination directory with its name intact', async ({ page }) => {
+    const source = join(process.env['REACHCOMMANDER_E2E_DOWNLOADS_ROOT']!, 'File Ops', 'Move Source', 'Series');
+    const target = join(process.env['REACHCOMMANDER_E2E_MEDIA_ROOT']!, 'File Ops', 'Move Target');
+    mkdirSync(source);
+    writeFileSync(join(source, 'episode.mkv'), 'episode data');
+    const { left, right } = await openCommander(page);
+    await openNested(left, ['File Ops', 'Move Source'], 'Downloads');
+    await openNested(right, ['File Ops', 'Move Target'], 'Media');
+    await left.locator('tr[data-path="/File Ops/Move Source/Series"]').click();
+    await page.keyboard.press('F6');
+    const dialog = page.getByTestId('copy-move-dialog');
+    const path = dialog.getByLabel('Destination path', { exact: true });
+    await expect(path).toHaveValue('/File Ops/Move Target');
+    await expect(dialog.getByRole('button', { name: 'Edit name' })).toHaveCount(0);
+    await path.focus();
+    await path.press('End');
+    await page.keyboard.type('/New/TV');
+    await expect(path).toHaveValue('/File Ops/Move Target/New/TV');
+    await expect(dialog).toContainText('Will create /File Ops/Move Target/New/TV when the move starts.');
+    expect(existsSync(join(target, 'New'))).toBe(false);
+    await dialog.getByRole('button', { name: 'Start', exact: true }).click();
+    await finishVisibleTask(page);
+    await expect(left.getByText('Series', { exact: true })).toHaveCount(0);
+    await expect(right.getByText('New', { exact: true })).toBeVisible();
+    expect(readFileSync(join(target, 'New', 'TV', 'Series', 'episode.mkv'), 'utf8')).toBe('episode data');
+    expect(existsSync(source)).toBe(false);
   });
 
   test('deletes to managed Trash and restores with Create Unique Name', async ({ page }) => {

@@ -51,12 +51,13 @@ describe('FileOperationStore', () => {
   it('uses the original name by default and submits only the latest edited move plan', async () => {
     api.previewResults.push(Promise.resolve(previewWithConflicts()));
     await store.open('move', operationContext());
-    expect(store.destinationFileName()).toBe('alpha.txt');
+    expect(store.destination()).toBe('/Old/alpha.txt');
+    expect(api.previewRequests[0].destinationLogicalDirectory).toBe('/Old');
     expect(api.previewRequests[0]).not.toHaveProperty('destinationFileName');
     store.setConflictDecision('one', 'overwrite');
 
-    store.setDestinationFileName('draft');
-    store.setDestinationFileName('draft.txt');
+    await store.setDestination('/Old/draft');
+    await store.setDestination('/Old/draft.txt');
     expect(store.conflictDecisions().size).toBe(0);
     expect(store.canSubmit()).toBe(false);
     expect(scheduler.pending).toBe(1);
@@ -67,11 +68,11 @@ describe('FileOperationStore', () => {
     api.previewResults.push(slow.promise);
     const started = scheduler.runNext();
     expect(api.previewRequests[1].destinationFileName).toBe('draft.txt');
-    store.setDestinationFileName('final.txt');
+    await store.setDestination('/New/final.txt');
     api.previewResults.push(Promise.resolve(preview({
       planId: 'final-plan', destinationFileName: 'final.txt', destinationLogicalDirectory: '/New',
     })));
-    await store.setDestination('/New');
+    await scheduler.runNext();
     expect(scheduler.pending).toBe(0);
     slow.resolve(preview({ planId: 'old-plan', destinationFileName: 'draft.txt' }));
     await started;
@@ -82,36 +83,79 @@ describe('FileOperationStore', () => {
     expect(api.submissions).toEqual([{ planId: 'final-plan', resolutions: [] }]);
   });
 
-  it('blocks empty names, path components and previews that ignore a rename', async () => {
+  it('accepts a new folder and name in one edit, including paths at the source root', async () => {
+    await store.open('move', { ...operationContext(), destinationLogicalDirectory: '/' });
+    expect(store.destination()).toBe('/alpha.txt');
+    api.previewResults.push(Promise.resolve(preview({
+      destinationLogicalDirectory: '/Shows/Season 1', destinationFileName: 'Pilot.ro.srt',
+    })));
+    await store.setDestination('\\Shows\\Season 1\\Pilot.ro.srt');
+    await scheduler.runNext();
+    expect(api.previewRequests.at(-1)).toMatchObject({
+      destinationLogicalDirectory: '/Shows/Season 1', destinationFileName: 'Pilot.ro.srt',
+    });
+    expect(store.canSubmit()).toBe(true);
+
+    await store.setDestination('/Archive/alpha.txt');
+    await scheduler.runNext();
+    expect(api.previewRequests.at(-1).destinationLogicalDirectory).toBe('/Archive');
+    expect(api.previewRequests.at(-1)).not.toHaveProperty('destinationFileName');
+  });
+
+  it('blocks missing file names and unsafe paths before requesting a preview', async () => {
     await store.open('move', operationContext());
-    for (const invalid of ['', '  ', '../escape', 'sub\\file.txt']) {
-      store.setDestinationFileName(invalid);
+    for (const invalid of ['', '  ', '/', '/Old/', '/Old/  ', '/Old/.', '/Old/..', '../escape',
+        '/Old/../escape.txt', 'C:\\private\\file.txt', '//server/folder/file.txt', '/Old/bad\0file']) {
+      await store.setDestination(invalid);
       expect(store.error()).toBeTruthy();
       expect(store.canSubmit()).toBe(false);
       expect(scheduler.pending).toBe(0);
     }
+    expect(api.previewRequests).toHaveLength(1);
+  });
 
-    store.setDestinationFileName('new.txt');
+  it('keeps a bare filename in the default folder and blocks previews that ignore a rename', async () => {
+    await store.open('move', operationContext());
+    await store.setDestination('new.txt');
     await scheduler.runNext();
+    expect(api.previewRequests.at(-1)).toMatchObject({
+      destinationLogicalDirectory: '/Old', destinationFileName: 'new.txt',
+    });
     expect(store.canSubmit()).toBe(false);
     expect(store.error()).toBeTruthy();
 
-    store.setDestinationFileName('alpha.txt');
+    await store.setDestination('alpha.txt');
     await scheduler.runNext();
     expect(api.previewRequests.at(-1)).not.toHaveProperty('destinationFileName');
     expect(store.canSubmit()).toBe(true);
   });
 
-  it('cancels pending edits on close and keeps the field hidden for copies and folders', async () => {
+  it('cancels pending edits on close and keeps a directory-only destination for copies and folders', async () => {
     await store.open('move', operationContext());
-    store.setDestinationFileName('other.txt');
+    await store.setDestination('/Old/other.txt');
     store.closeConfirmation();
     expect(scheduler.pending).toBe(0);
-    expect(store.destinationFileName()).toBeNull();
     await store.open('copy', operationContext());
-    expect(store.destinationFileName()).toBeNull();
+    expect(store.destination()).toBe('/Old');
     await store.open('move', { ...operationContext(), singleFileName: undefined });
-    expect(store.destinationFileName()).toBeNull();
+    expect(store.destination()).toBe('/Old');
+    await store.setDestination('/New/');
+    expect(store.destination()).toBe('/New/');
+    await store.setDestination('/New/Folder');
+    await scheduler.runNext();
+    expect(api.previewRequests.at(-1).destinationLogicalDirectory).toBe('/New/Folder');
+    expect(api.previewRequests.at(-1)).not.toHaveProperty('destinationFileName');
+  });
+
+  it('requires an explicit root slash for a folder move when the path is cleared', async () => {
+    await store.open('move', { ...operationContext(), singleFileName: undefined });
+    await store.setDestination('');
+    expect(store.canSubmit()).toBe(false);
+    expect(store.error()).toBeTruthy();
+    await store.setDestination('/');
+    await scheduler.runNext();
+    expect(store.canSubmit()).toBe(true);
+    expect(api.previewRequests.at(-1).destinationLogicalDirectory).toBe('/');
   });
 
   it('requires every conflict decision and can apply one allowed decision to remaining rows', async () => {

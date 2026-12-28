@@ -24,7 +24,7 @@ ReachCommander demonstrates more than a file-browser UI:
 - **Isolated archive handling:** ZIP, RAR, and 7z parsing runs in a bounded child worker; previews are immutable, extraction is conflict-safe, and the worker never receives destination paths.
 - **Non-destructive subtitle repair:** review legacy encoding, convert to UTF-8, and automatically correct SRT timing in any language using the local CPU worker. Preview before saving; original subtitle bytes are preserved.
 - **Host-safe preview transcoding:** FFmpeg work is serial, cancelable, limited to two codec threads with a low-CPU preset and reduced process priority, while installer-managed Docker deployments reserve CPU headroom for the host.
-- **Cross-platform observability:** Windows and Linux collectors normalize CPU, memory, storage, GPU, temperature, fan, network, and uptime data without shelling out to vendor tools.
+- **Cross-platform observability:** Windows and Linux collectors report CPU, memory, disks and partitions, GPU, temperature, fan, network, and uptime data.
 - **Installable without data leakage:** Angular's production service worker caches only the versioned application shell; filesystem listings and every `/api` response remain network-only.
 - **Built-in authentication:** first-run administrator creation, rate-limited login, antiforgery protection, password change, logout, and persisted cookie keys protect the API and Angular shell.
 - **Testable accessibility:** keyboard-first pane control, focus trapping/restoration, live regions, explicit RO/RW semantics, and deterministic browser acceptance at desktop and compact widths.
@@ -259,6 +259,10 @@ Use the theme selector at the right side of the top toolbar to choose **Modern**
 
 The control at the right side of the top bar samples hardware every five seconds and opens a detailed, read-only panel. `GET /api/system-metrics` returns the latest sample. A sample older than 15 seconds is marked stale; unsupported or inaccessible sensors remain explicitly unavailable instead of failing the endpoint. ReachCommander stores no telemetry history and provides no fan, GPU, clock, voltage, or power controls.
 
+**Storage** groups partitions under each disk. Several mapped folders on the same filesystem share one usage reading. A partition whose filesystem is inaccessible shows capacity only. The API keeps the `sourceId` field for compatibility and uses it for the device identifier. Each partition's `parentDiskId` refers to its disk. The panel omits folder paths, source names and disk serial numbers.
+
+On native Windows, the storage provider supplies disks and partitions. When it is unavailable the panel lists accessible local drive letters. Linux reads block devices from sysfs and matches mounted filesystems by device number. Loop devices, software RAID and device-mapper volumes are excluded. Layered filesystems may therefore show only the underlying partition sizes.
+
 For native Windows development, run the API normally:
 
 ```powershell
@@ -288,7 +292,7 @@ This exposes `/dev/dri` and only the render group needed to read supported DRM c
 docker compose -f compose.yaml -f compose.hardware.yaml -f compose.hardware.nvidia.yaml up -d --build
 ```
 
-Omit the NVIDIA override if the toolkit, device, or compatible NVML library is unavailable; the rest of the metrics continue normally. No vendor command-line tools are invoked.
+Omit the NVIDIA override if the toolkit, device, or compatible NVML library is unavailable. The [installer-managed Ubuntu deployment](docs/deployment/ubuntu.md#system-metrics) can supply NVIDIA readings from the host without exposing the GPU to the container. A GPU marked **Detected** has no readable counters in the current sample.
 
 Hardware telemetry reveals capacity, utilization, network-interface names, and device inventory. The built-in administrator login protects it with the rest of the API; keep ReachCommander on a trusted network behind the same HTTPS reverse proxy, with optional proxy authentication if you want a second boundary.
 
@@ -416,7 +420,9 @@ The browser shows progress and permits cancellation while bytes are being sent. 
 
 ReachCommander supports **Copy (F5)**, **Move (F6)**, **Create Directory (F7)**, and **Delete (F8)**. F5 keeps archive extraction priority when the current selection is an eligible archive. Filesystem Copy/Move captures the selected visible rows—or the focused non-parent row—and the opposite pane's writable filesystem folder before opening its review. Later pane navigation cannot redirect the captured operation.
 
-When moving one file with **F6**, edit **File name** to rename it at the destination. The field starts with the original name and extension. Leave it unchanged to keep both. Changing the name or destination path checks for conflicts again and clears earlier conflict decisions. If a folder already has the new name, choose a different name.
+When moving one file with **F6**, **Destination path and file name** starts with the opposite pane's folder and the original filename, including its extension. Edit the full path (for example, `/Movies/Season 1/Pilot.mkv`) to change the folder, name or extension. **Edit name** selects just the name. Entering only a filename uses the original destination folder.
+
+When moving a folder or multiple items, **Destination path** contains only the receiving directory. For example, moving the folder `Series` to `/Archive/TV` produces `/Archive/TV/Series`. Every edit clears previous conflict decisions and checks the new destination within the opposite pane's source. If folders are missing, the preview shows the path that Move will create when you press **Start**. Cancelling the preview leaves the filesystem unchanged. Copy still requires an existing destination.
 
 Closing the result window after Copy, Move, Delete, or Rename refreshes the affected panes. Background operations refresh them when they finish. Files that disappeared are removed from the selection.
 

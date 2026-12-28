@@ -143,6 +143,36 @@ public sealed class FileOperationPlannerTests
     }
 
     [Fact]
+    public async Task A_missing_destination_cannot_be_inside_the_folder_being_moved()
+    {
+        _inspector.AddDirectory("downloads", "/Shows");
+        await Assert.ThrowsAsync<InvalidOperationSelectionException>(() => _planner.PreviewAsync(
+            new(FileOperationKind.Move, "downloads", ["/Shows"], "downloads", "/Shows/New/Folder"), default));
+    }
+
+    [Theory]
+    [InlineData("/New/bad*name/Season")]
+    [InlineData("/New/CON")]
+    [InlineData("/New/invalid.")]
+    public async Task All_missing_destination_components_follow_the_create_directory_rules(string path)
+    {
+        _inspector.AddFile("downloads", "/file.txt", 1);
+        await Assert.ThrowsAsync<InvalidDirectoryNameException>(() => _planner.PreviewAsync(
+            new(FileOperationKind.Move, "downloads", ["/file.txt"], "downloads", path), default));
+    }
+
+    [Fact]
+    public async Task A_missing_destination_cannot_traverse_an_existing_link_or_file()
+    {
+        _inspector.AddDirectory("downloads", "/Link", isSymbolicLink: true);
+        _inspector.AddFile("downloads", "/file.txt", 1);
+        await Assert.ThrowsAsync<UnsafeSymbolicLinkException>(() => _planner.PreviewAsync(
+            new(FileOperationKind.Move, "downloads", ["/file.txt"], "downloads", "/Link/New"), default));
+        await Assert.ThrowsAsync<InvalidOperationSelectionException>(() => _planner.PreviewAsync(
+            new(FileOperationKind.Move, "downloads", ["/file.txt"], "downloads", "/file.txt/New"), default));
+    }
+
+    [Fact]
     public async Task Preview_rejects_directory_destination_inside_itself()
     {
         var planner = new FileOperationPlanner(

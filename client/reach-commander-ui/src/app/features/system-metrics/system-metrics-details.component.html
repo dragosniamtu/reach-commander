@@ -48,18 +48,28 @@
 
         <section aria-labelledby="metrics-storage-title">
           <h3 id="metrics-storage-title">Storage</h3>
-          <div class="item-list">
-            @for (source of current.storage; track source.sourceId) {
-              <article>
-                <header><strong>{{ source.name }}</strong><span>{{ source.isAvailable ? 'available' : 'unavailable' }}</span></header>
-                <div class="reading"><span>Used / free / total</span><strong>{{ source.usedBytes | fileSize }} / {{ source.freeBytes | fileSize }} / {{ source.totalBytes | fileSize }}</strong></div>
-                <div class="reading"><span>Utilization</span><strong>{{ percentage(source.utilizationPercent) }}</strong></div>
-                @if (source.utilizationPercent !== null) {
-                  <progress max="100" [value]="source.utilizationPercent" [attr.aria-label]="source.name + ' storage utilization'" aria-valuemin="0" aria-valuemax="100" [attr.aria-valuenow]="source.utilizationPercent"></progress>
+          <div class="item-list storage-list">
+            @for (device of current.storage; track device.sourceId) {
+              <article [class.disk]="!device.parentDiskId" [class.partition]="!!device.parentDiskId">
+                <header>
+                  @if (!device.parentDiskId) {
+                    <svg aria-hidden="true" width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round">
+                      <path d="M2 11l3-7h10l3 7M2 11h16v5H2zM5 13.5h2m2 0h1"/>
+                    </svg>
+                  }
+                  <strong>{{ device.name }}</strong>
+                  <span class="capacity">{{ device.isAvailable ? (device.totalBytes | fileSize) : 'Unavailable' }}</span>
+                </header>
+                @if (device.utilizationPercent !== null) {
+                  <div class="reading">
+                    <span>{{ device.usedBytes | fileSize }} used · {{ device.freeBytes | fileSize }} free</span>
+                    <strong>{{ percentage(device.utilizationPercent) }}</strong>
+                  </div>
+                  <progress max="100" [value]="device.utilizationPercent" [attr.aria-label]="device.name + ' storage utilization'" aria-valuemin="0" aria-valuemax="100" [attr.aria-valuenow]="device.utilizationPercent"></progress>
                 }
               </article>
             } @empty {
-              <p class="empty-reading">No storage readings · —</p>
+              <p class="empty-reading">No disks visible to ReachCommander.</p>
             }
           </div>
         </section>
@@ -69,10 +79,19 @@
           <div class="item-list">
             @for (gpu of current.gpus; track gpu.id) {
               <article>
-                <header><strong>{{ gpu.vendor }} · {{ gpu.name }}</strong><span>{{ gpu.alarm || gpu.fault ? 'critical' : 'available' }}</span></header>
-                <div class="reading"><span>Utilization</span><strong>{{ percentage(gpu.utilizationPercent) }}</strong></div>
-                <div class="reading"><span>Memory</span><strong>{{ gpu.memoryUsedBytes | fileSize }} / {{ gpu.memoryTotalBytes | fileSize }}</strong></div>
-                <div class="reading"><span>Temperature</span><strong>{{ temperature(gpu.temperatureCelsius) }}</strong></div>
+                <header>
+                  <strong>{{ gpu.name.startsWith(gpu.vendor) ? gpu.name : gpu.vendor + ' · ' + gpu.name }}</strong>
+                  <span>{{ gpu.alarm || gpu.fault ? 'Critical' : hasReadings(gpu) ? 'Available' : 'Detected' }}</span>
+                </header>
+                @if (gpu.utilizationPercent !== null) {
+                  <div class="reading"><span>Utilization</span><strong>{{ percentage(gpu.utilizationPercent) }}</strong></div>
+                }
+                @if (gpu.memoryUsedBytes !== null || gpu.memoryTotalBytes !== null) {
+                  <div class="reading"><span>Memory</span><strong>{{ gpu.memoryUsedBytes | fileSize }} / {{ gpu.memoryTotalBytes | fileSize }}</strong></div>
+                }
+                @if (gpu.temperatureCelsius !== null) {
+                  <div class="reading"><span>Temperature</span><strong>{{ temperature(gpu.temperatureCelsius) }}</strong></div>
+                }
               </article>
             } @empty {
               <p class="empty-reading">No graphics readings · —</p>
@@ -104,7 +123,11 @@
             <h3 id="metrics-collectors-title">Collector availability</h3>
             <div class="collector-list">
               @for (collector of unavailableCollectors(); track collector.collector) {
-                <div><strong>{{ collector.collector }}</strong><span>{{ collector.state }}</span><code>{{ collector.code ?? '—' }}</code></div>
+                @if (collector.collector === 'nvidia-nvml') {
+                  <p class="empty-reading">NVIDIA readings unavailable. For managed Ubuntu installations, check <code>nvidia-smi</code> on the host and update the ReachCommander host tools.</p>
+                } @else {
+                  <div><strong>{{ collector.collector }}</strong><span>{{ collector.state }}</span><code>{{ collector.code ?? '—' }}</code></div>
+                }
               }
             </div>
           </section>

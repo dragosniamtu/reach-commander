@@ -67,7 +67,9 @@ public sealed record FileOperationPreviewDto(
     IReadOnlyList<FileOperationConflictDto> Conflicts,
     IReadOnlyList<string> Warnings,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    string? DestinationFileName = null)
+    string? DestinationFileName = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    bool WillCreateDestinationDirectory = false)
 {
     internal static FileOperationPreviewDto FromModel(FileOperationPreview model) => new(
         model.PlanId,
@@ -81,7 +83,8 @@ public sealed record FileOperationPreviewDto(
         model.TotalBytes,
         model.Conflicts.Select(FileOperationConflictDto.FromModel).ToArray(),
         model.Warnings,
-        model.DestinationFileName);
+        model.DestinationFileName,
+        model.WillCreateDestinationDirectory);
 }
 
 public sealed record FileOperationProgressDto(

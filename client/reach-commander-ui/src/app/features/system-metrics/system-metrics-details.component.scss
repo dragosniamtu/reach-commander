@@ -23,18 +23,27 @@ dd { margin: 4px 0 0; color: var(--text-1); font: 600 11px/1 var(--font-mono); t
 .reading span { min-width: 0; color: var(--text-4); }
 .reading strong { color: var(--text-2); font: 600 10px/1.25 var(--font-mono); text-align: right; }
 progress { display: block; width: calc(100% - 18px); height: 4px; margin: 1px 9px 7px; border: 0; accent-color: var(--accent); }
-.item-list { display: grid; }
+.item-list { display: grid; grid-template-columns: minmax(0, 1fr); }
 article { padding-bottom: 3px; border-bottom: 1px solid var(--line); }
 article:last-child { border: 0; }
 article header { display: flex; justify-content: space-between; gap: 10px; padding: 8px 9px 4px; }
-article header strong { color: var(--text-1); font-size: 10px; }
+article header strong { min-width: 0; overflow-wrap: anywhere; color: var(--text-1); font-size: 10px; }
 article header span { color: var(--text-4); font: 8px/1 var(--font-ui); text-transform: uppercase; }
+.storage-list header { align-items: center; gap: 6px; padding-block: 7px; }
+.storage-list .capacity { margin-left: auto; color: var(--text-2); font: 600 10px/1.2 var(--font-mono); text-transform: none; white-space: nowrap; }
+.storage-list .reading { padding-top: 0; border: 0; }
+.disk { background: var(--surface-2); }
+.disk svg { flex: none; color: var(--accent); }
+.partition { position: relative; margin-left: 16px; padding-left: 7px; }
+.partition::before { content: ''; position: absolute; top: 0; left: 0; width: 9px; height: 13px; border-left: 1px solid var(--line-strong); border-bottom: 1px solid var(--line-strong); }
+.partition header strong { font-family: var(--font-mono); color: var(--text-2); }
 .empty-reading, .not-ready { padding: 12px 9px; color: var(--text-4); font-size: 10px; }
 .not-ready strong { display: block; margin-top: 12px; color: var(--text-3); font-size: 20px; }
 .collector-list > div { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 9px; padding: 7px 9px; border-bottom: 1px solid var(--line); font-size: 9px; }
 .collector-list > div:last-child { border: 0; }
 .collector-list span { color: var(--warning); text-transform: uppercase; }
-.collector-list code { color: var(--text-4); font: 9px var(--font-mono); }
+.collector-list code { color: var(--text-3); font: 9px var(--font-mono); }
+.collector-list p { line-height: 1.5; }
 @media (max-width: 700px) {
   .metrics-backdrop { padding: 50px 0 72px; }
   .metrics-panel { width: 100%; border-right: 0; border-left: 0; border-radius: 0; }

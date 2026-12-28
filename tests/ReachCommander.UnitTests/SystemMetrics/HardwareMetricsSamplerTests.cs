@@ -45,6 +45,32 @@ public sealed class HardwareMetricsSamplerTests
     }
 
     [Fact]
+    public async Task Sampler_keeps_one_nvidia_card_and_falls_back_to_drm_when_host_readings_expire()
+    {
+        var clock = new ManualMetricsTimeProvider(DateTimeOffset.UtcNow);
+        var cache = CreateCache(clock);
+        var detected = new GpuMetrics("gpu-nvidia-001", "NVIDIA", "NVIDIA GPU 1",
+            null, null, null, 47, null, null, false, false);
+        var host = new MutableCollector("nvidia-nvml", new HardwareMetricsContribution(Status("nvidia-nvml"),
+            Gpus: [detected with { Name = "GTX 1050", UtilizationPercent = 0, TemperatureCelsius = 48 }]));
+        var drm = Collector("linux-drm-gpu", new HardwareMetricsContribution(Status("linux-drm-gpu"),
+            Gpus: [detected]));
+        var sampler = CreateSampler([host, drm], cache, clock, new ImmediateCollectorRunner());
+
+        await sampler.SampleOnceAsync(default);
+        var live = Assert.Single(cache.GetCurrent().Gpus);
+        Assert.Equal("GTX 1050", live.Name);
+        Assert.Equal(0, live.UtilizationPercent);
+        host.Contribution = new HardwareMetricsContribution(Status("nvidia-nvml"),
+            Gpus: [detected with { Name = "GTX 1050", TemperatureCelsius = null }]);
+        await sampler.SampleOnceAsync(default);
+        Assert.Equal(47, Assert.Single(cache.GetCurrent().Gpus).TemperatureCelsius);
+        host.Contribution = HardwareMetricsContribution.Unsupported("nvidia-nvml") with { Gpus = [] };
+        await sampler.SampleOnceAsync(default);
+        Assert.Equal(detected, Assert.Single(cache.GetCurrent().Gpus));
+    }
+
+    [Fact]
     public void Cache_marks_last_good_snapshot_stale_after_fifteen_seconds()
     {
         var clock = new ManualMetricsTimeProvider(new DateTimeOffset(2026, 8, 19, 12, 0, 0, TimeSpan.Zero));

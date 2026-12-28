@@ -14,6 +14,7 @@ public sealed class LinuxGpuCollectorTests : IDisposable
     [Theory]
     [InlineData("0x1002", "AMD", "42", 42)]
     [InlineData("0x8086", "Intel", "17", 17)]
+    [InlineData("0x10de", "NVIDIA", "0", 0)]
     public async Task Drm_collector_detects_vendor_and_maps_available_fields(
         string vendorId,
         string vendorName,
@@ -76,13 +77,57 @@ public sealed class LinuxGpuCollectorTests : IDisposable
         Assert.Equal(72, gpu.UtilizationPercent);
         Assert.Equal(64, gpu.TemperatureCelsius);
 
-        var unavailable = await new NvidiaNvmlCollector(
-                Options.Create(new HardwareMetricsOptions()),
-                new StubNvmlApi(null),
-                StubHostPlatform.Linux)
-            .CollectAsync(CancellationToken.None);
+        var unavailable = await ReadNvidia(null);
         Assert.Equal(HardwareCollectorState.Unsupported, unavailable.Status.State);
     }
+
+    [Fact]
+    public async Task Nvidia_on_hybrid_laptops_has_the_same_id_as_the_first_nvml_card()
+    {
+        Write("class/drm/card0/device/vendor", "0x8086");
+        Write("class/drm/card1/device/vendor", "0x10de");
+        var result = await CreateDrmCollector().CollectAsync(default);
+        var gpu = Assert.Single(result.Gpus!, gpu => gpu.Vendor == "NVIDIA");
+        Assert.Equal("gpu-nvidia-001", gpu.Id);
+        Assert.Null(gpu.UtilizationPercent);
+    }
+
+    [Fact]
+    public async Task Host_snapshot_fills_missing_nvml_but_never_overrides_working_nvml()
+    {
+        Write("nvidia.json", """
+            {"sampledAt":100,"gpus":[{"name":"NVIDIA GeForce GTX 1050","utilizationPercent":0,
+            "memoryUsedBytes":55574528,"memoryTotalBytes":2147483648,"temperatureCelsius":45}]}
+            """);
+        var fallback = await ReadNvidia(null);
+        Assert.Equal(HardwareCollectorState.Success, fallback.Status.State);
+        var gpu = Assert.Single(fallback.Gpus!);
+        Assert.Equal("NVIDIA GeForce GTX 1050", gpu.Name);
+        Assert.Equal(0, gpu.UtilizationPercent);
+        Assert.Equal(2147483648, gpu.MemoryTotalBytes);
+        Assert.Equal(45, gpu.TemperatureCelsius);
+
+        var direct = await ReadNvidia([new NvidiaDeviceSample("Direct", 17, null, null, null)]);
+        Assert.Equal("Direct", Assert.Single(direct.Gpus!).Name);
+    }
+
+    [Theory]
+    [InlineData("invalid")]
+    [InlineData("""{"sampledAt":89,"gpus":[{"name":"Old","utilizationPercent":1}]}""")]
+    [InlineData("""{"sampledAt":106,"gpus":[{"name":"Future","temperatureCelsius":45}]}""")]
+    [InlineData("""{"sampledAt":103,"gpus":[null]}""")]
+    [InlineData("""{"sampledAt":103,"gpus":[{"name":"/private/path","utilizationPercent":1}]}""")]
+    public async Task Ignores_invalid_or_expired_host_samples(string json)
+    {
+        Write("nvidia.json", json);
+        var result = await ReadNvidia(null);
+        Assert.Equal(HardwareCollectorState.Unsupported, result.Status.State);
+        Assert.Empty(result.Gpus!);
+    }
+
+    private ValueTask<HardwareMetricsContribution> ReadNvidia(IReadOnlyList<NvidiaDeviceSample>? samples) =>
+        new NvidiaNvmlCollector(Options.Create(new HardwareMetricsOptions()), new StubNvmlApi(samples),
+            StubHostPlatform.Linux).CollectAsync(default, Path.Combine(_temporary.Path, "nvidia.json"), 105);
 
     private LinuxDrmGpuCollector CreateDrmCollector() => new(
         Options.Create(new HardwareMetricsOptions { LinuxSysRoot = _temporary.Path }),

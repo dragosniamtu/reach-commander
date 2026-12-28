@@ -38,7 +38,8 @@ public sealed record StorageMetrics(
     long? UsedBytes,
     long? FreeBytes,
     long? TotalBytes,
-    double? UtilizationPercent);
+    double? UtilizationPercent,
+    string? ParentDiskId = null);
 
 public sealed record GpuMetrics(
     string Id,

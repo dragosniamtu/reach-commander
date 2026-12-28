@@ -30,9 +30,12 @@ export class CopyMoveDialogComponent {
     void this.store.setDestination((event.target as HTMLInputElement).value);
   }
 
-  fileNameChanged(event: Event): void {
-    this.lastDecision.set(null);
-    this.store.setDestinationFileName((event.target as HTMLInputElement).value);
+  editName(input: HTMLInputElement): void {
+    const path = input.value;
+    const start = Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\')) + 1;
+    const extension = path.lastIndexOf('.');
+    input.focus();
+    input.setSelectionRange(start, extension > start ? extension : path.length);
   }
 
   decisionChanged(conflictId: string, event: Event): void {

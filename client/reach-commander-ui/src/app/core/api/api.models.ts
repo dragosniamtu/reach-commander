@@ -280,6 +280,7 @@ export interface FileOperationConflictDto {
 }
 
 export interface FileOperationPreviewDto extends FileOperationPreviewRequestDto {
+  readonly willCreateDestinationDirectory?: boolean;
   readonly planId: string;
   readonly expiresAt: string;
   readonly totalItems: number;
@@ -430,6 +431,7 @@ export interface MemoryMetricsDto {
 
 export interface StorageMetricsDto {
   readonly sourceId: string;
+  readonly parentDiskId?: string | null;
   readonly name: string;
   readonly isAvailable: boolean;
   readonly usedBytes: number | null;

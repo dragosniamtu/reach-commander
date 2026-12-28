@@ -12,7 +12,7 @@ describe('CopyMoveDialogComponent', () => {
     vi.clearAllMocks();
     store.context.set(context());
     store.destination.set('/Movies');
-    store.destinationFileName.set(null);
+    store.target.set({ path: '/Movies', fileName: null });
     store.preview.set(preview());
     store.busy.set(false);
     store.error.set(null);
@@ -38,22 +38,42 @@ describe('CopyMoveDialogComponent', () => {
     expect(store.setDestination).toHaveBeenCalledWith('\\New\\Folder');
   });
 
-  it('shows an editable full filename only when offered and keeps it focused after preview', () => {
-    expect(fixture.nativeElement.querySelector('#operation-file-name')).toBeNull();
-    store.destinationFileName.set('movie.mkv');
+  it('edits the full move path in one input and keeps focus after preview', () => {
+    store.context.set({ ...context(), kind: 'move', singleFileName: 'movie.mkv',
+      selectedNames: ['movie.mkv'], logicalPaths: ['/movie.mkv'] });
+    store.destination.set('/Movies/movie.mkv');
+    store.target.set({ path: '/Movies/movie.mkv', fileName: 'movie.mkv' });
     store.preview.set(null);
     store.busy.set(true);
     fixture.detectChanges();
-    const input = fixture.nativeElement.querySelector('#operation-file-name') as HTMLInputElement;
-    expect(input.value).toBe('movie.mkv');
-    input.focus();
-    input.value = 'Pilot.mkv';
+    expect(fixture.nativeElement.querySelectorAll('input[type="text"]')).toHaveLength(1);
+    const input = fixture.nativeElement.querySelector('#operation-destination') as HTMLInputElement;
+    expect(input.labels![0].textContent).toContain('Destination path and file name');
+    expect(input.value).toBe('/Movies/movie.mkv');
+    button('Edit name').click();
+    expect(document.activeElement).toBe(input);
+    expect(input.value.slice(input.selectionStart!, input.selectionEnd!)).toBe('movie');
+    input.value = '/Shows/Pilot.mkv';
     input.dispatchEvent(new Event('input'));
-    expect(store.setDestinationFileName).toHaveBeenCalledWith('Pilot.mkv');
+    expect(store.setDestination).toHaveBeenCalledWith('/Shows/Pilot.mkv');
     store.busy.set(false);
     store.canSubmit.set(true);
     fixture.detectChanges();
     expect(document.activeElement).toBe(input);
+  });
+
+  it('shows only the destination directory for a folder and explains when it will be created', () => {
+    store.context.set({ ...context(), kind: 'move', selectedNames: ['Series'], logicalPaths: ['/Series'] });
+    store.destination.set('/Movies/New');
+    store.target.set({ path: '/Movies/New', fileName: null });
+    store.preview.set({ ...preview(), kind: 'move', destinationLogicalDirectory: '/Movies/New',
+      conflicts: [], willCreateDestinationDirectory: true });
+    fixture.detectChanges();
+    const input = fixture.nativeElement.querySelector('#operation-destination') as HTMLInputElement;
+    expect(input.labels![0].textContent).toBe('Destination path');
+    expect(input.value).toBe('/Movies/New');
+    expect(fixture.nativeElement.textContent).not.toContain('Edit name');
+    expect(fixture.nativeElement.textContent).toContain('Will create /Movies/New when the move starts.');
   });
 
   it('applies a selected conflict action to remaining conflicts and gates Start', () => {
@@ -95,14 +115,13 @@ function fakeStore() {
   return {
     context: signal<CapturedFileOperationContext | null>(context()),
     destination: signal('/Movies'),
-    destinationFileName: signal<string | null>(null),
+    target: signal<{ path: string; fileName: string | null }>({ path: '/Movies', fileName: null }),
     preview: signal<any>(preview()),
     conflictDecisions: signal<ReadonlyMap<string, string>>(new Map()),
     busy: signal(false),
     error: signal<string | null>(null),
     canSubmit: signal(false),
     setDestination: vi.fn(),
-    setDestinationFileName: vi.fn(),
     setConflictDecision: vi.fn(),
     applyDecisionToRemaining: vi.fn(),
     submit: vi.fn(),

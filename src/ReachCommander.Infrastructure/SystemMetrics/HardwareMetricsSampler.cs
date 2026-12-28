@@ -311,7 +311,11 @@ internal sealed class HardwareMetricsSampler(
 
     private static IReadOnlyList<GpuMetrics> BoundGpus(IEnumerable<GpuMetrics> gpus) =>
         Array.AsReadOnly(gpus
-            .DistinctBy(gpu => gpu.Id, StringComparer.Ordinal)
+            // NVML is registered first. A name-only response must not hide working DRM counters.
+            .GroupBy(gpu => gpu.Id, StringComparer.Ordinal)
+            .Select(group => group.FirstOrDefault(gpu => gpu.UtilizationPercent.HasValue ||
+                gpu.MemoryUsedBytes.HasValue || gpu.MemoryTotalBytes.HasValue ||
+                gpu.TemperatureCelsius.HasValue) ?? group.First())
             .Take(MetricNormalizer.MaximumGpuCount)
             .ToArray());
 

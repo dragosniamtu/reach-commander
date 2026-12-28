@@ -38,6 +38,10 @@ internal sealed class FileOperationExecutor(
                     Status = document.Status with { Phase = FileOperationPhase.Running },
                 },
                 cancellationToken);
+            if (running.Plan.Kind == FileOperationKind.Move && running.Plan.DestinationCreationParent is { } parent)
+            {
+                await CreateMoveDestinationAsync(running, parent, cancellationToken);
+            }
             return await ExecuteTransferAsync(running, cancellationToken);
         }
         catch (FileOperationCancelledException)
@@ -49,12 +53,56 @@ internal sealed class FileOperationExecutor(
             return await MarkFailedAsync(claimed.OperationId, exception.PublicDetail, cancellationToken);
         }
         catch (Exception exception) when (
-            exception is IOException or UnauthorizedAccessException)
+            exception is IOException or UnauthorizedAccessException or FileAccessException)
         {
             return await MarkFailedAsync(
                 claimed.OperationId,
                 "The file operation could not be completed.",
                 cancellationToken);
+        }
+    }
+
+    private async Task CreateMoveDestinationAsync(
+        PersistedFileOperationDocument operation,
+        string parent,
+        CancellationToken cancellationToken)
+    {
+        var plan = operation.Plan;
+        var destinationId = plan.DestinationSourceId!;
+        var directory = plan.DestinationLogicalDirectory!;
+        var prefix = parent == "/" ? "/" : parent + "/";
+        if (!directory.StartsWith(prefix, StringComparison.Ordinal))
+        {
+            throw new OperationPlanStaleException();
+        }
+
+        // Never recreate the existing ancestor if it disappeared after preview.
+        var ancestor = await inspector.TryGetAsync(destinationId, parent, cancellationToken);
+        if (ancestor is not { IsSymbolicLink: false, Type: FileEntryType.Directory })
+        {
+            throw new OperationPlanStaleException();
+        }
+
+        foreach (var name in directory[prefix.Length..].Split('/'))
+        {
+            await ThrowIfCancellationRequestedAsync(operation.OperationId, cancellationToken);
+            var child = await pathSecurity.ResolveChildAsync(destinationId, parent, name, cancellationToken);
+            if (child.Source.IsReadOnly)
+            {
+                throw new OperationSourceReadOnlyException();
+            }
+
+            var existing = await inspector.TryGetAsync(destinationId, child.LogicalPath, cancellationToken);
+            if (existing is null)
+            {
+                fileSystem.CreateDirectory(child.PhysicalPath);
+                existing = await inspector.GetRequiredAsync(destinationId, child.LogicalPath, cancellationToken);
+            }
+            if (existing.IsSymbolicLink || existing.Type != FileEntryType.Directory)
+            {
+                throw new OperationPlanStaleException();
+            }
+            parent = child.LogicalPath;
         }
     }
 
@@ -743,6 +791,16 @@ internal sealed class FileOperationExecutor(
         PersistedFileOperationDocument operation,
         CancellationToken cancellationToken)
     {
+        if (operation.Plan.Kind == FileOperationKind.Move)
+        {
+            var sourceRoot = await pathSecurity.ResolveAsync(operation.Plan.SourceId!, "/", cancellationToken);
+            var destinationRoot = await pathSecurity.ResolveAsync(operation.Plan.DestinationSourceId!, "/", cancellationToken);
+            if (sourceRoot.Source.IsReadOnly || destinationRoot.Source.IsReadOnly)
+            {
+                throw new OperationSourceReadOnlyException();
+            }
+        }
+
         var conflictIds = operation.Plan.Conflicts.Select(conflict => conflict.ConflictId).ToArray();
         var resolutions = operation.Approval.Resolutions;
         if (resolutions.Select(resolution => resolution.ConflictId).Distinct().Count() != resolutions.Count ||

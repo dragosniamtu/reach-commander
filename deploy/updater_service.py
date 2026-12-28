@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import csv
 import dataclasses
 import datetime as dt
 import json
@@ -2311,6 +2312,77 @@ def _is_recent(value: object, now: dt.datetime) -> bool:
     return 0 <= age <= RESULT_RETENTION_SECONDS
 
 
+def parse_nvidia_metrics(output: str) -> list[dict]:
+    """Keep only display names and numeric readings, never diagnostics or identifiers."""
+    def counter(text: str, maximum: int, scale: int = 1) -> int | None:
+        if not re.fullmatch(r"[0-9]{1,10}", text):
+            return None
+        value = int(text)
+        return value * scale if value <= maximum else None
+
+    devices = []
+    for fields in csv.reader(output.splitlines(), skipinitialspace=True):
+        if len(fields) != 5:
+            continue
+        name, busy, used, total, temperature = (field.strip() for field in fields)
+        if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9 .,()_+-]{0,95}", name):
+            continue
+        used_bytes = counter(used, 2**32 - 1, 1024**2)
+        total_bytes = counter(total, 2**32 - 1, 1024**2)
+        if used_bytes is not None and total_bytes is not None and used_bytes > total_bytes:
+            used_bytes = None
+        devices.append({
+            "name": name,
+            "utilizationPercent": counter(busy, 100),
+            "memoryUsedBytes": used_bytes,
+            "memoryTotalBytes": total_bytes,
+            "temperatureCelsius": counter(temperature, 250),
+        })
+        if len(devices) == 16:
+            break
+    return devices
+
+
+def _write_nvidia_sample(target: Path, runtime_gid: int, devices: list[dict]) -> None:
+    fd, temporary = tempfile.mkstemp(dir=target.parent, prefix=".nvidia-")
+    try:
+        with os.fdopen(fd, "w", encoding="ascii") as stream:
+            json.dump({"sampledAt": int(time.time()), "gpus": devices}, stream)
+            os.fchown(fd, 0, runtime_gid)
+            os.fchmod(fd, 0o640)
+        os.replace(temporary, target)
+    finally:
+        Path(temporary).unlink(missing_ok=True)
+
+
+def publish_nvidia_metrics(target: Path, runtime_gid: int, stop: threading.Event) -> None:
+    # One-way publication through the existing read-only runtime mount. This never
+    # handles client requests or accepts command arguments from the container.
+    while not stop.is_set():
+        try:
+            # The driver may create its control device after this service starts.
+            if not Path("/dev/nvidiactl").exists():
+                stop.wait(30)
+                continue
+            result = subprocess.run(
+                ["/usr/bin/nvidia-smi",
+                 "--query-gpu=name,utilization.gpu,memory.used,memory.total,temperature.gpu",
+                 "--format=csv,noheader,nounits"],
+                stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                user=65534, group=65534, extra_groups=[],
+                env={"LC_ALL": "C", "PATH": "/usr/bin:/bin"}, timeout=3, check=True,
+            )
+            if len(result.stdout) > 16384:
+                raise ValueError("NVIDIA sample too large")
+            devices = parse_nvidia_metrics(result.stdout.decode("ascii"))
+            if devices:
+                _write_nvidia_sample(target, runtime_gid, devices)
+        except (OSError, ValueError, csv.Error, subprocess.SubprocessError):
+            # Driver unavailable or sleeping. Readers expire the last sample.
+            pass
+        stop.wait(5)
+
+
 def main() -> int:
     install_root = Path("/opt/reachcommander")
     runtime_gid = read_runtime_gid(install_root / ".env")
@@ -2352,10 +2424,27 @@ def main() -> int:
     stop_event = threading.Event()
     server.start()
     install_signal_handlers(server, stop_event)
+    metrics_thread = None
+    sample_path = server.socket_path.parent / "nvidia.json"
     try:
+        if (os.environ.get("REACHCOMMANDER_NVIDIA_METRICS") != "0"
+                and os.access("/usr/bin/nvidia-smi", os.X_OK)):
+            metrics_thread = threading.Thread(
+                target=publish_nvidia_metrics,
+                args=(sample_path, runtime_gid, stop_event),
+                name="nvidia-metrics", daemon=True,
+            )
+            metrics_thread.start()
         server.serve_forever(stop_event)
     finally:
+        stop_event.set()
         server.close()
+        if metrics_thread is not None:
+            metrics_thread.join(timeout=4)
+            try:
+                sample_path.unlink(missing_ok=True)
+            except OSError:
+                pass
     return 0
 
 

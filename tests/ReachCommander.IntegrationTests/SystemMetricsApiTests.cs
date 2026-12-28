@@ -17,7 +17,8 @@ public sealed class SystemMetricsApiTests(ReachCommanderApiFactory factory)
             3600,
             new CpuMetrics(25, 55, 90, 100, false, false),
             new MemoryMetrics(60, 40, 100, 60),
-            [new StorageMetrics("media", "Media", true, 75, 25, 100, 75)],
+            [new StorageMetrics("disk-sda", "sda", true, null, null, 120, null),
+             new StorageMetrics("partition-sda1", "sda1", true, 75, 25, 100, 75, "disk-sda")],
             [new GpuMetrics("gpu-nvidia-001", "NVIDIA", "GPU Test", 40, 2, 8, 60, null, null, false, false)],
             [new FanMetrics("fan-001", "CPU Fan", 1400, false, false)],
             new NetworkMetrics(1000, 500),
@@ -36,7 +37,10 @@ public sealed class SystemMetricsApiTests(ReachCommanderApiFactory factory)
         var root = json.RootElement;
         Assert.Equal(3600, root.GetProperty("hostUptimeSeconds").GetInt64());
         Assert.Equal(60, root.GetProperty("memory").GetProperty("utilizationPercent").GetDouble());
-        Assert.Equal("media", root.GetProperty("storage")[0].GetProperty("sourceId").GetString());
+        var storage = root.GetProperty("storage");
+        Assert.Equal("disk-sda", storage[0].GetProperty("sourceId").GetString());
+        Assert.Equal("disk-sda", storage[1].GetProperty("parentDiskId").GetString());
+        Assert.Equal(75, storage[1].GetProperty("utilizationPercent").GetDouble());
         Assert.Equal(1400, root.GetProperty("fans")[0].GetProperty("revolutionsPerMinute").GetInt32());
         Assert.Equal(1000, root.GetProperty("network").GetProperty("receiveBytesPerSecond").GetInt64());
         Assert.Equal("gpu_partial", root.GetProperty("collectors")[0].GetProperty("code").GetString());

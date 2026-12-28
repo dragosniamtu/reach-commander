@@ -31,6 +31,17 @@ public sealed class NativeNvidiaNvmlApiTests
     }
 
     [Fact]
+    public void Missing_name_export_keeps_available_counters()
+    {
+        var loader = CreateSuccessfulLoader(out _);
+        loader.Exports.Remove("nvmlDeviceGetName");
+        using var api = CreateApi(loader);
+        var device = api.TryReadDevices()![0];
+        Assert.Equal(25, device.UtilizationPercent);
+        Assert.Equal(2_000, device.MemoryUsedBytes);
+    }
+
+    [Fact]
     public void Read_returns_unavailable_and_releases_library_when_initialization_fails()
     {
         var loader = CreateSuccessfulLoader(out var shutdownCalls);

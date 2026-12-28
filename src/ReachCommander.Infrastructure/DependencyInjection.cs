@@ -208,7 +208,7 @@ public static class DependencyInjection
             services.AddSingleton<IHardwareMetricsCollector, WindowsHardwareCollector>();
         }
 
-        services.AddSingleton<IHardwareMetricsCollector, SourceStorageCollector>();
+        services.AddSingleton<IHardwareMetricsCollector, DiskStorageCollector>();
         services.AddSingleton<IHardwareCollectorRunner, BoundedHardwareCollectorRunner>();
         services.AddSingleton<IHardwareMetricsDelay, HardwareMetricsDelay>();
         services.AddSingleton<HardwareMetricsSnapshotCache>();

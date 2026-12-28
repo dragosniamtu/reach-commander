@@ -137,11 +137,9 @@ internal sealed class NativeNvidiaNvmlApi(
                         continue;
                     }
 
-                    var nameBuffer = new byte[MetricNormalizer.MaximumLabelLength];
-                    if (_getName!(device, nameBuffer, (uint)nameBuffer.Length) != 0)
-                    {
-                        continue;
-                    }
+                    var nameBuffer = new byte[128];
+                    var name = _getName?.Invoke(device, nameBuffer, (uint)nameBuffer.Length) == 0
+                        ? DecodeName(nameBuffer) : string.Empty;
 
                     double? utilization = null;
                     if (_getUtilization is not null &&
@@ -166,7 +164,7 @@ internal sealed class NativeNvidiaNvmlApi(
                     }
 
                     samples.Add(new NvidiaDeviceSample(
-                        DecodeName(nameBuffer),
+                        name,
                         utilization,
                         used,
                         total,
@@ -243,7 +241,6 @@ internal sealed class NativeNvidiaNvmlApi(
                 _shutdown is null ||
                 _getCount is null ||
                 _getHandleByIndex is null ||
-                _getName is null ||
                 initialize() != 0)
             {
                 ReleaseLibrary(callShutdown: false);

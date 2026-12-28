@@ -41,7 +41,8 @@ public sealed record SystemMetricsDto(
             storage.UsedBytes,
             storage.FreeBytes,
             storage.TotalBytes,
-            storage.UtilizationPercent)).ToArray()),
+            storage.UtilizationPercent,
+            storage.ParentDiskId)).ToArray()),
         Array.AsReadOnly(snapshot.Gpus.Select(gpu => new GpuMetricsDto(
             gpu.Id,
             gpu.Vendor,
@@ -92,7 +93,8 @@ public sealed record StorageMetricsDto(
     long? UsedBytes,
     long? FreeBytes,
     long? TotalBytes,
-    double? UtilizationPercent);
+    double? UtilizationPercent,
+    string? ParentDiskId = null);
 
 public sealed record GpuMetricsDto(
     string Id,

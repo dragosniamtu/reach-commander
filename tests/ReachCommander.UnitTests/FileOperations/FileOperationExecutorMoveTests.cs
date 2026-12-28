@@ -64,6 +64,93 @@ public sealed class FileOperationExecutorMoveTests : IDisposable
     }
 
     [Fact]
+    public async Task Folder_move_creates_missing_parents_only_during_execution_and_keeps_the_folder_name()
+    {
+        Directory.CreateDirectory(Path.Combine(_sourceRoot, "Games"));
+        await File.WriteAllTextAsync(Path.Combine(_sourceRoot, "Games", "game.iso"), "bytes");
+        Directory.CreateDirectory(Path.Combine(_destinationRoot, "Library"));
+
+        var preview = await _planner.PreviewAsync(
+            new(FileOperationKind.Move, "source", ["/Games"], "destination", "/Library/New/2026"), default);
+        Assert.False(Directory.Exists(Path.Combine(_destinationRoot, "Library", "New")));
+        var plan = await _planner.GetValidatedPlanAsync(preview.PlanId, default);
+        Assert.Contains(new DirectoryMutationTarget("destination", "/Library"), plan.LockTargets);
+        Assert.Empty(preview.Conflicts);
+
+        var result = await ExecutePreviewAsync(preview);
+
+        Assert.Equal(FileOperationPhase.Completed, result.Phase);
+        Assert.False(Directory.Exists(Path.Combine(_sourceRoot, "Games")));
+        Assert.Equal("bytes", await File.ReadAllTextAsync(
+            Path.Combine(_destinationRoot, "Library", "New", "2026", "Games", "game.iso")));
+    }
+
+    [Fact]
+    public async Task Multiple_files_share_the_new_directory_and_keep_their_names()
+    {
+        await File.WriteAllTextAsync(Path.Combine(_sourceRoot, "a.txt"), "A");
+        await File.WriteAllTextAsync(Path.Combine(_sourceRoot, "b.txt"), "B");
+        var preview = await _planner.PreviewAsync(
+            new(FileOperationKind.Move, "source", ["/a.txt", "/b.txt"], "destination", "/New/Batch"), default);
+        var result = await ExecutePreviewAsync(preview);
+        Assert.Equal(FileOperationPhase.Completed, result.Phase);
+        Assert.Equal("A", await File.ReadAllTextAsync(Path.Combine(_destinationRoot, "New", "Batch", "a.txt")));
+        Assert.Equal("B", await File.ReadAllTextAsync(Path.Combine(_destinationRoot, "New", "Batch", "b.txt")));
+    }
+
+    [Fact]
+    public async Task Failed_revalidation_does_not_create_any_destination_directories()
+    {
+        var source = Path.Combine(_sourceRoot, "episode.mkv");
+        await File.WriteAllTextAsync(source, "original");
+        var preview = await _planner.PreviewAsync(
+            new(FileOperationKind.Move, "source", ["/episode.mkv"], "destination", "/New/Show", "Pilot.mkv"), default);
+        await File.AppendAllTextAsync(source, "-changed");
+        var result = await ExecutePreviewAsync(preview);
+        Assert.Equal(FileOperationPhase.Failed, result.Phase);
+        Assert.False(Directory.Exists(Path.Combine(_destinationRoot, "New")));
+        Assert.True(File.Exists(source));
+    }
+
+    [Fact]
+    public async Task A_file_blocking_the_new_path_after_preview_is_never_replaced()
+    {
+        var source = Path.Combine(_sourceRoot, "episode.mkv");
+        await File.WriteAllTextAsync(source, "original");
+        var preview = await _planner.PreviewAsync(
+            new(FileOperationKind.Move, "source", ["/episode.mkv"], "destination", "/New/Show"), default);
+        var blocker = Path.Combine(_destinationRoot, "New");
+        await File.WriteAllTextAsync(blocker, "keep");
+        var result = await ExecutePreviewAsync(preview);
+        Assert.Equal(FileOperationPhase.Failed, result.Phase);
+        Assert.Equal("keep", await File.ReadAllTextAsync(blocker));
+        Assert.True(File.Exists(source));
+    }
+
+    [Fact]
+    public async Task A_previously_existing_parent_that_disappears_is_not_recreated()
+    {
+        var source = Path.Combine(_sourceRoot, "episode.mkv");
+        await File.WriteAllTextAsync(source, "original");
+        var library = Directory.CreateDirectory(Path.Combine(_destinationRoot, "Library"));
+        var preview = await _planner.PreviewAsync(
+            new(FileOperationKind.Move, "source", ["/episode.mkv"], "destination", "/Library/Show"), default);
+        library.Delete();
+        var result = await ExecutePreviewAsync(preview);
+        Assert.Equal(FileOperationPhase.Failed, result.Phase);
+        Assert.False(Directory.Exists(library.FullName));
+        Assert.True(File.Exists(source));
+    }
+
+    [Fact]
+    public async Task Copy_still_requires_an_existing_destination()
+    {
+        await File.WriteAllTextAsync(Path.Combine(_sourceRoot, "episode.mkv"), "original");
+        await Assert.ThrowsAsync<EntryNotFoundException>(() => _planner.PreviewAsync(
+            new(FileOperationKind.Copy, "source", ["/episode.mkv"], "destination", "/Missing"), default));
+    }
+
+    [Fact]
     public async Task Same_filesystem_move_renames_file_without_copying()
     {
         await File.WriteAllTextAsync(Path.Combine(_sourceRoot, "game.iso"), "bytes");
@@ -180,6 +267,13 @@ public sealed class FileOperationExecutorMoveTests : IDisposable
         var preview = await _planner.PreviewAsync(
             new(FileOperationKind.Move, "source", paths, "destination", "/", destinationFileName),
             default);
+        return await ExecutePreviewAsync(preview, decision);
+    }
+
+    private async Task<FileOperationStatus> ExecutePreviewAsync(
+        FileOperationPreview preview,
+        FileOperationConflictDecision decision = FileOperationConflictDecision.Overwrite)
+    {
         var plan = await _planner.GetValidatedPlanAsync(preview.PlanId, default);
         var resolutions = preview.Conflicts
             .Select(conflict => new FileOperationConflictResolution(conflict.ConflictId, decision))

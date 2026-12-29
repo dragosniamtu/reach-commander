@@ -61,6 +61,8 @@ test('cancels a pending hold on a tap, movement, scrolling, cancellation, or a s
 
 async function holdRow(page: Page, row: Locator, nativeTouch: boolean): Promise<void> {
   await row.scrollIntoViewIfNeeded();
+  // Let the list's scroll event fire before pressing. A scroll during a hold cancels the gesture.
+  await page.evaluate(() => new Promise(requestAnimationFrame));
   const bounds = (await row.boundingBox())!;
   const x = bounds.x + 60;
   const y = bounds.y + 20;
@@ -72,7 +74,8 @@ async function holdRow(page: Page, row: Locator, nativeTouch: boolean): Promise<
     await touch.detach();
   } else {
     // Playwright's WebKit touchscreen only exposes taps; exercise the hold's pointer sequence.
-    const pointer = { pointerType: 'touch', pointerId: 1, isPrimary: true, clientX: x, clientY: y };
+    // Match WebKit's first touch ID. ID 1 belongs to the mouse, which can move after a tap.
+    const pointer = { pointerType: 'touch', pointerId: 0, isPrimary: true, clientX: x, clientY: y };
     await row.dispatchEvent('pointerdown', pointer);
     await expect(page.getByRole('menu', { name: 'File actions' })).toBeVisible();
     await row.dispatchEvent('pointerup', pointer);

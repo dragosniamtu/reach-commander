@@ -1,19 +1,22 @@
-<div class="table-scroll">
-  <div class="mobile-sort">
-    <label>
-      <span>Sort by</span>
-      <select #sortSelect aria-label="Sort files by" [value]="panel().sortColumn" (change)="changeSort(sortSelect.value)">
-        @for (column of sortColumns; track column.value) {
-          <option [value]="column.value">{{ column.label }}</option>
-        }
-      </select>
-    </label>
-    <button type="button" (click)="sortRequested.emit(panel().sortColumn)"
-      [attr.aria-label]="panel().sortDirection === 'ascending' ? 'Sort descending' : 'Sort ascending'">
-      <span aria-hidden="true">{{ panel().sortDirection === 'ascending' ? '↑' : '↓' }}</span>
-      {{ panel().sortDirection === 'ascending' ? 'Ascending' : 'Descending' }}
-    </button>
+<div class="mobile-sort">
+  <div class="mobile-counts">
+    <span>{{ panel().entries.length }} items</span>
+    <span [class.has-selection]="panel().selectedItems.size > 0">{{ panel().selectedItems.size }} selected</span>
   </div>
+  <label>
+    <span>Sort by</span>
+    <select #sortSelect aria-label="Sort files by" [value]="panel().sortColumn" (change)="changeSort(sortSelect.value)">
+      @for (column of sortColumns; track column.value) {
+        <option [value]="column.value">{{ column.label }}</option>
+      }
+    </select>
+  </label>
+  <button type="button" (click)="sortRequested.emit(panel().sortColumn)"
+    [attr.aria-label]="panel().sortDirection === 'ascending' ? 'Sort descending' : 'Sort ascending'">
+    <span aria-hidden="true">{{ panel().sortDirection === 'ascending' ? '↑' : '↓' }}</span>
+  </button>
+</div>
+<div class="table-scroll">
   <table role="table" aria-label="Directory contents">
     <colgroup><col class="name-col"/><col class="ext-col"/><col class="size-col"/><col class="date-col"/><col class="attr-col"/></colgroup>
     <thead role="rowgroup">

@@ -6,7 +6,7 @@
 .app-shell {
   position: relative;
   display: grid;
-  grid-template-rows: 50px minmax(0, 1fr) 31px 41px;
+  grid-template-rows: 50px minmax(0, 1fr) 31px auto;
   height: 100%;
   min-width: 680px;
   overflow: hidden;
@@ -167,27 +167,38 @@
   line-height: 1.5;
 }
 @media (max-width: 900px) {
-  :host {
-    overflow: auto;
-  }
   .app-shell {
-    // Keep both panes independently scrollable as file rows wrap on phones.
-    height: max(100dvh, 1022px);
     min-width: 0;
-    min-height: 100dvh;
+    padding-bottom: env(safe-area-inset-bottom, 0px);
     grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: 50px minmax(900px, 1fr) 31px 41px;
+    grid-template-rows: 46px minmax(0, 1fr) auto auto;
   }
+  .topbar { gap: 6px; padding: 0 7px; }
+  .panes { padding: 5px; }
+  .global-status { border-top: 0; }
+  .global-status > div:not(.command-status) { display: none; }
+  .command-status {
+    padding: 5px 0;
+    max-height: 3.5em;
+    overflow: auto;
+    overflow-wrap: anywhere;
+    line-height: 1.25;
+  }
+  .command-menu {
+    bottom: calc(50px + env(safe-area-inset-bottom, 0px));
+    max-height: calc(100% - 60px - env(safe-area-inset-bottom, 0px));
+    overflow-y: auto;
+  }
+}
+// Match PanelLabelService. Short landscape screens have room for two columns.
+@media (max-width: 559px), (max-width: 900px) and (min-height: 520px) {
   .panes {
     grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: minmax(430px, 1fr) 7px minmax(430px, 1fr);
+    grid-template-rows: minmax(0, 1fr) 7px minmax(0, 1fr);
   }
   .divider span {
     width: 42px;
     height: 1px;
-  }
-  .shortcut-hint {
-    display: none !important;
   }
 }
 @media (max-width: 1120px) {

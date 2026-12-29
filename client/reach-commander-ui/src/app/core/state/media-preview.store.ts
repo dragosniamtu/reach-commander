@@ -14,6 +14,7 @@ const pollMilliseconds = 1_000;
 const maximumPollAttempts = 6_000;
 const maximumRepairPollFailures = 3;
 const maximumOffsetMilliseconds = 600_000;
+const reviewDelayMilliseconds = 500;
 
 export interface MediaPreviewScheduler {
   schedule(callback: () => Promise<void> | void, delayMilliseconds: number): unknown;
@@ -38,6 +39,7 @@ export class MediaPreviewStore {
   private pollHandle: unknown | null = null;
   private pollAttempts = 0;
   private repairPollHandle: unknown | null = null;
+  private reviewHandle: unknown | null = null;
   private repairToken = 0;
   private repairPollFailures = 0;
   private repairStarting: Promise<SubtitleRepairStatusDto> | null = null;
@@ -70,6 +72,9 @@ export class MediaPreviewStore {
     return state.phase === 'ready' &&
       this.hasReviewedSubtitle(state) &&
       !this.repairActive() &&
+      (!state.context?.automaticRepair || state.repair?.state === 'completed' ||
+        state.repairCapabilities?.available === false || state.repair?.state === 'failed' ||
+        state.repair?.state === 'cancelled') &&
       state.session?.sourceReadOnly === false &&
       (state.offsetMilliseconds !== 0 || state.timeScale !== 1 ||
         state.session.subtitleEncoding?.conversionNeeded === true);
@@ -167,28 +172,48 @@ export class MediaPreviewStore {
 
   setOffset(offsetMilliseconds: number): void {
     const state = this.state();
-    if (!this.canEditTiming(state) || !Number.isFinite(offsetMilliseconds)) {
+    const reviewingRepair = state.repair?.state === 'completed';
+    const updatingReview = reviewingRepair && state.phase === 'planning';
+    if ((!this.canEditTiming(state) && !updatingReview) || !Number.isFinite(offsetMilliseconds)) {
       return;
     }
     const offset = Math.trunc(Math.max(
       -maximumOffsetMilliseconds,
       Math.min(maximumOffsetMilliseconds, offsetMilliseconds),
     ));
+    if (offset === state.offsetMilliseconds) return;
     this.mutableState.set({
       ...state,
       phase: state.session?.phase === 'ready' ? 'ready' : state.phase,
+      // Discard any review still loading for the previous offset.
+      requestToken: updatingReview ? ++this.nextRequestToken : state.requestToken,
       offsetMilliseconds: offset,
       savePlan: null,
       saveResult: null,
       error: null,
     });
+    if (reviewingRepair) {
+      this.clearPendingReview();
+      if (updatingReview && state.session?.transcodeActive && state.context) {
+        this.schedulePoll(this.state().requestToken, state.context);
+      }
+      if (this.canPlanSave()) {
+        this.reviewHandle = this.scheduler.schedule(() => {
+          this.reviewHandle = null;
+          return this.planSave();
+        }, reviewDelayMilliseconds);
+      }
+    }
   }
 
   resetCorrection(): void {
     const state = this.state();
     if (!this.canEditTiming(state)) return;
-    this.setOffset(0);
-    this.mutableState.update((current) => ({ ...current, timeScale: 1, repair: null }));
+    this.clearPendingReview();
+    this.mutableState.set({
+      ...state, offsetMilliseconds: 0, timeScale: 1, repair: null, phase: 'ready',
+      savePlan: null, saveResult: null, error: null,
+    });
   }
 
   setVideoTime(videoTimeMilliseconds: number): void {
@@ -269,6 +294,14 @@ export class MediaPreviewStore {
     }
     if (!this.disposed && this.state().context === context) {
       this.mutableState.update((current) => ({ ...current, checkingRepairCapabilities: false, repairCapabilities }));
+      this.startAutomaticRepairIfReady();
+    }
+  }
+
+  private startAutomaticRepairIfReady(): void {
+    const state = this.state();
+    if (state.context?.automaticRepair && state.phase === 'ready' && !state.repair && this.canStartRepair()) {
+      void this.startRepair();
     }
   }
 
@@ -324,6 +357,7 @@ export class MediaPreviewStore {
     if (!this.canPlanSave() || !state.context || !state.session) {
       return;
     }
+    this.clearPendingReview();
     const token = ++this.nextRequestToken;
     const context = state.context;
     this.mutableState.set({
@@ -350,6 +384,10 @@ export class MediaPreviewStore {
       }
     } catch (error: unknown) {
       this.fail(error, token, context, 'ready');
+    } finally {
+      if (state.session.transcodeActive && this.isCurrent(token, context)) {
+        this.schedulePoll(token, context);
+      }
     }
   }
 
@@ -411,13 +449,14 @@ export class MediaPreviewStore {
   async retryWithFallback(): Promise<void> {
     const state = this.state();
     if (!state.context || !state.session || this.repairActive() ||
-        !['ready', 'failed'].includes(state.phase)) {
+        !['ready', 'review', 'failed'].includes(state.phase)) {
       return;
     }
     const token = ++this.nextRequestToken;
     const context = state.context;
     this.invalidatePolling();
-    this.mutableState.set({ ...state, phase: 'queued', error: null, requestToken: token });
+    this.clearPendingReview();
+    this.mutableState.set({ ...state, phase: 'queued', savePlan: null, error: null, requestToken: token });
     try {
       const session = await this.api.requestMediaPreviewFallback(state.session.sessionId);
       if (this.isCurrent(token, context)) {
@@ -492,6 +531,7 @@ export class MediaPreviewStore {
         saveResult: null,
         error: null,
       }));
+      void this.planSave();
     } else {
       this.mutableState.update((state) => ({ ...state, repair: status, error: null }));
     }
@@ -551,9 +591,17 @@ export class MediaPreviewStore {
     }
   }
 
+  private clearPendingReview(): void {
+    if (this.reviewHandle !== null) {
+      this.scheduler.cancel(this.reviewHandle);
+      this.reviewHandle = null;
+    }
+  }
+
   private invalidateRepair(): void {
     ++this.repairToken;
     this.clearRepairPoll();
+    this.clearPendingReview();
     this.repairStarting = null;
   }
 
@@ -565,12 +613,13 @@ export class MediaPreviewStore {
   ): void {
     const state = this.state();
     const phase = session.phase === 'ready' && state.saveResult ? 'saved' : session.phase;
+    const keepReview = phase === 'ready' && state.phase === 'review';
     this.mutableState.set({
       ...state,
-      phase,
+      phase: keepReview ? 'review' : phase,
       session: Object.freeze({ ...session, cues: Object.freeze([...session.cues]) }),
       subtitleCandidates,
-      savePlan: null,
+      savePlan: keepReview ? state.savePlan : null,
       error: phase === 'failed'
         ? safeSessionFailure(session)
         : null,
@@ -583,6 +632,13 @@ export class MediaPreviewStore {
       this.schedulePoll(token, context);
     } else {
       this.clearPoll();
+    }
+    if (phase === 'ready' && ['queued', 'probing', 'transcoding'].includes(state.phase) &&
+        state.repair?.state === 'completed') {
+      // Playback fallback replaces the preview, but the selected subtitle and timing are unchanged.
+      void this.planSave();
+    } else {
+      this.startAutomaticRepairIfReady();
     }
   }
 
@@ -723,7 +779,7 @@ const safeDetails: Readonly<Record<string, string>> = Object.freeze({
   subtitle_repair_unavailable: 'Automatic timing repair needs a running, up-to-date subtitle worker.',
   subtitle_repair_busy: 'Another automatic timing repair is running. Try again when it finishes.',
   subtitle_repair_limit: 'The video or subtitle exceeds the limits for automatic timing repair.',
-  subtitle_repair_failed: 'Automatic timing repair could not estimate a correction. You can adjust the timing manually.',
+  subtitle_repair_failed: 'Automatic timing repair could not estimate a correction. Open the video normally to adjust timing manually.',
   subtitle_encoding_review_required: 'Confirm the decoded subtitle text before continuing.',
   subtitle_no_audio: 'No usable audio was found for automatic timing repair.',
   subtitle_source_read_only: 'This source is read-only.',

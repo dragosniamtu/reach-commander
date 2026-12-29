@@ -44,6 +44,7 @@ ReachCommander demonstrates more than a file-browser UI:
 - Browser persistence for pane identity, tabs, logical paths, sorting, and filters.
 - Dense details tables with directories first, sortable columns, capacity, read-only, and unavailable-source states.
 - Centralized Total Commander-style keyboard handling and a permanent function-key bar.
+- On phones, each file list scrolls independently while both panes and F3–F9 stay visible. The panes stack in portrait and sit side by side on short, wide screens.
 - A contextual header with active-panel search and one Menu containing labeled file and application actions.
 - Three persistent interface themes—Modern, Norton, and Windows 95—selected from the top toolbar and stored only in the current browser or installed PWA.
 - Explicit `RO`, `RW`, and unavailable source states.
@@ -439,8 +440,9 @@ Back up `/data` for authentication plus durable operation metadata, and back up 
 ## Local AI subtitle generation
 
 To keep an existing translation and repair its encoding or timing, select its video
-and choose **Menu → Subtitles → Repair subtitles**. Review the decoded text, estimate timing
-from the audio, preview, then save UTF-8 with a byte-exact original backup. This
+and choose **Menu → Subtitles → Repair subtitles**. Timing analysis starts automatically
+when the SRT is ready. Preview the result, optionally adjust the offset in milliseconds,
+then select **Save corrected subtitle** to write UTF-8 with a byte-exact original backup. This
 works with any subtitle language and does not require Whisper or translation models.
 See [subtitle repair and its limits](docs/subtitle-repair.md).
 

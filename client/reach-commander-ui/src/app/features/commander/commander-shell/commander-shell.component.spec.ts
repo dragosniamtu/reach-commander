@@ -806,7 +806,7 @@ describe('CommanderShellComponent system metrics integration', () => {
     expect(repair.disabled).toBe(false);
     trigger.click();
     repair.click();
-    expect(mediaPreview.open).toHaveBeenCalledWith(context, trigger);
+    expect(mediaPreview.open).toHaveBeenCalledWith({ ...context, automaticRepair: true }, trigger);
 
     store.leftPanel.set({ ...listing, selectedItems: new Set([movie.relativePath, '/Movies/other.avi']) });
     fixture.detectChanges();

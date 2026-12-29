@@ -176,19 +176,108 @@ describe('MediaPreviewStore', () => {
     expect(store.canPlanSave()).toBe(false);
   });
 
-  it('previews and saves the timing estimate with a fine-tuned offset', async () => {
-    await openReady(store, api);
-    await store.startRepair();
+  it('keeps a transcoding preview alive during review without repeating the repair or plan', async () => {
+    const opening = store.open({ ...context(), automaticRepair: true }, null);
+    api.resolveCreate(ready({ phase: 'transcoding', playbackMode: 'hls' }));
+    await opening;
+    expect(store.repairActive()).toBe(false);
+    const playable = scheduler.runNext();
+    api.resolveStatus(ready({ playbackMode: 'hls', transcodeActive: true }));
+    await playable;
+    expect(store.repairActive()).toBe(true);
+
+    const heartbeat = scheduler.runNext();
+    api.resolveStatus(ready({ playbackMode: 'hls', transcodeActive: true }));
+    await heartbeat;
+    await scheduler.runNext();
+    api.resolvePlan(savePlan());
+    await Promise.resolve();
+    expect(store.canExecuteSave()).toBe(true);
+    const lastHeartbeat = scheduler.runNext();
+    expect(api.statusRequests).toHaveLength(3);
+    api.resolveStatus(ready({ playbackMode: 'hls', transcodeActive: false }));
+    await lastHeartbeat;
+    expect(store.canExecuteSave()).toBe(true);
+    expect(api.savePlanRequests).toHaveLength(1);
+    expect(scheduler.pending).toBe(0);
+  });
+
+  it('runs repair from the menu and prepares an editable review without writing the file', async () => {
+    const opening = store.open({ ...context(), automaticRepair: true }, null);
+    api.resolveCreate(ready());
+    await opening;
+    expect(store.repairActive()).toBe(true);
     await scheduler.runNext();
     expect(store.adjustedCues()[0]?.startMilliseconds).toBe(1250);
-    store.setOffset(300);
-    expect(store.adjustedCues()[0]?.startMilliseconds).toBe(1350);
-    const planning = store.planSave();
     expect(api.savePlanRequests).toEqual([{
-      sessionId: 'session-id', offsetMilliseconds: 300, timeScale: 1.05,
+      sessionId: 'session-id', offsetMilliseconds: 200, timeScale: 1.05,
     }]);
     api.resolvePlan(savePlan());
+    await Promise.resolve();
+    expect(store.canExecuteSave()).toBe(true);
+    store.setOffset(250);
+    store.setOffset(300);
+    expect(store.canExecuteSave()).toBe(false);
+    expect(store.adjustedCues()[0]?.startMilliseconds).toBe(1350);
+    expect(scheduler.pending).toBe(1);
+    const planning = scheduler.runNext();
+    expect(api.savePlanRequests.at(-1)).toEqual({
+      sessionId: 'session-id', offsetMilliseconds: 300, timeScale: 1.05,
+    });
+    api.resolvePlan(savePlan());
     await planning;
+    expect(store.canExecuteSave()).toBe(true);
+    expect(api.executeRequests).toEqual([]);
+  });
+
+  it('waits for a reviewed subtitle and does not restart a cancelled repair', async () => {
+    const opening = store.open({ ...context(), automaticRepair: true }, null);
+    api.resolveCreate(ready({ subtitleEncoding: {
+      sourceEncoding: 'windows1251', requiresReview: true, conversionNeeded: true, previewText: 'Привет',
+    } }));
+    await opening;
+    expect(store.repairActive()).toBe(false);
+    await store.confirmSubtitleEncoding();
+    expect(store.repairActive()).toBe(true);
+    await store.cancelRepair();
+    await store.checkRepairCapabilities();
+    expect(store.state().repair?.state).toBe('cancelled');
+    expect(scheduler.pending).toBe(0);
+  });
+
+  it('keeps already aligned subtitles editable without preparing an unnecessary save', async () => {
+    api.repairPoll = Promise.resolve({
+      state: 'completed', stage: 'Aligned', percent: 100, offsetMilliseconds: 0, timeScale: 1,
+    });
+    const opening = store.open({ ...context(), automaticRepair: true }, null);
+    api.resolveCreate(ready({ subtitlePath: null }));
+    await opening;
+    expect(store.repairActive()).toBe(false);
+    await store.selectSubtitle('/Movies/alternate.srt');
+    await scheduler.runNext();
+    expect(store.state().repair?.state).toBe('completed');
+    expect(api.savePlanRequests).toEqual([]);
+    store.setOffset(-200);
+    expect(scheduler.pending).toBe(1);
+    await store.close();
+    expect(scheduler.pending).toBe(0);
+  });
+
+  it('ignores a stale review if the user edits again while a plan is loading', async () => {
+    await openReady(store, api);
+    expect(store.repairActive()).toBe(false);
+    await store.startRepair();
+    await scheduler.runNext();
+    expect(store.state().phase).toBe('planning');
+    store.setOffset(-50);
+    api.resolvePlan(savePlan());
+    await Promise.resolve();
+    expect(store.state().offsetMilliseconds).toBe(-50);
+    expect(store.canExecuteSave()).toBe(false);
+    const revised = scheduler.runNext();
+    api.resolvePlan({ ...savePlan(), offsetMilliseconds: -50 });
+    await revised;
+    expect(store.state().savePlan?.offsetMilliseconds).toBe(-50);
   });
 
   it('rejects a completion racing with cancellation and subtitle reselection', async () => {
@@ -303,9 +392,9 @@ describe('MediaPreviewStore', () => {
     await openReady(store, api);
     await store.startRepair();
     await scheduler.runNext();
-    const firstPlan = store.planSave();
+    expect(store.state().phase).toBe('planning');
     api.resolvePlan(savePlan());
-    await firstPlan;
+    await Promise.resolve();
 
     const executing = store.executeSave();
     api.resolveExecute(saveResult());
@@ -367,6 +456,31 @@ describe('MediaPreviewStore', () => {
     await retry;
     expect(store.state().phase).toBe('transcoding');
     expect(scheduler.pending).toBe(1);
+  });
+
+  it('keeps the automatic correction when playback needs a compatible preview during review', async () => {
+    const opening = store.open({ ...context(), automaticRepair: true }, null);
+    api.resolveCreate(ready());
+    await opening;
+    await scheduler.runNext();
+    api.resolvePlan(savePlan());
+    await Promise.resolve();
+    expect(store.canExecuteSave()).toBe(true);
+
+    const retry = store.retryWithFallback();
+    expect(store.state().phase).toBe('queued');
+    expect(store.canExecuteSave()).toBe(false);
+    api.resolveFallback(ready({ phase: 'transcoding', playbackMode: 'hls' }));
+    await retry;
+    const poll = scheduler.runNext();
+    api.resolveStatus(ready({ playbackMode: 'hls' }));
+    await poll;
+    expect(api.savePlanRequests).toHaveLength(2);
+    expect(api.savePlanRequests[1]).toEqual(api.savePlanRequests[0]);
+    api.resolvePlan(savePlan());
+    await Promise.resolve();
+    expect(store.canExecuteSave()).toBe(true);
+    expect(store.repairActive()).toBe(false);
   });
 
   it('closes the server session, cancels polling, and restores opener focus', async () => {

@@ -14,7 +14,7 @@
     <header class="theme-dialog-titlebar">
       <div>
         <span class="eyebrow">Media workspace</span>
-        <h2 id="media-preview-title">Synchronize subtitles</h2>
+        <h2 id="media-preview-title">{{ store.state().context?.automaticRepair ? 'Repair subtitles' : 'Synchronize subtitles' }}</h2>
         <p id="media-preview-description">
           Preview SRT encoding and timing corrections before saving.
         </p>
@@ -69,6 +69,9 @@
 
       <aside class="subtitle-column" aria-label="Subtitle timing controls">
         @if (store.state().session; as session) {
+          @let state = store.state();
+          @let automatic = state.context?.automaticRepair;
+          @let reviewingRepair = state.repair?.state === 'completed' && !state.saveResult && session.phase === 'ready';
           <section class="file-summary">
             <div><span>Video</span><code>{{ session.videoPath }}</code></div>
             <div>
@@ -77,68 +80,73 @@
             </div>
           </section>
 
-          <section class="subtitle-picker">
-            <label for="subtitle-path">SRT file in this directory</label>
-            <select
-              id="subtitle-path"
-              data-testid="subtitle-picker"
-              [value]="subtitlePath()"
-              [disabled]="subtitleControlsDisabled() || store.state().subtitleCandidates.length === 0"
-              (change)="selectSubtitle($event)"
-            >
-              @if (store.state().subtitleCandidates.length === 0) {
-                <option value="">No SRT files found</option>
-              } @else {
-                @if (!subtitlePath()) {
-                  <option value="" selected>Select an SRT file</option>
+          <details
+            class="subtitle-options"
+            [open]="!automatic || !session.subtitlePath || !!session.subtitleEncoding?.requiresReview || state.subtitleSelectionFailed"
+          >
+            <summary [hidden]="!automatic">Subtitle file and encoding</summary>
+            <section class="subtitle-picker">
+              <label for="subtitle-path">SRT file in this directory</label>
+              <select
+                id="subtitle-path"
+                data-testid="subtitle-picker"
+                [value]="subtitlePath()"
+                [disabled]="subtitleControlsDisabled() || state.subtitleCandidates.length === 0"
+                (change)="selectSubtitle($event)"
+              >
+                @if (state.subtitleCandidates.length === 0) {
+                  <option value="">No SRT files found</option>
+                } @else {
+                  @if (!subtitlePath()) {
+                    <option value="" selected>Select an SRT file</option>
+                  }
+                  @for (candidate of state.subtitleCandidates; track candidate.path) {
+                    <option
+                      [value]="candidate.path"
+                      [selected]="candidate.path === subtitlePath()"
+                    >{{ candidate.name }}</option>
+                  }
                 }
-                @for (candidate of store.state().subtitleCandidates; track candidate.path) {
-                  <option
-                    [value]="candidate.path"
-                    [selected]="candidate.path === subtitlePath()"
-                  >{{ candidate.name }}</option>
+              </select>
+              @if (store.subtitleSelectionError(); as message) {
+                <p class="warning" role="alert">{{ message }} Select the SRT and choose its source encoding.</p>
+              }
+              <label for="subtitle-source-encoding">Source encoding</label>
+              <select
+                id="subtitle-source-encoding"
+                [value]="sourceEncoding()"
+                [disabled]="subtitleControlsDisabled() || (!subtitlePath() && state.subtitleCandidates.length === 0)"
+                (change)="selectSourceEncoding($event)"
+              >
+                @for (encoding of sourceEncodings; track encoding.value) {
+                  <option [value]="encoding.value" [selected]="sourceEncoding() === encoding.value">{{ encoding.label }}</option>
+                }
+              </select>
+              @if (subtitlePath() === session.subtitlePath && !state.subtitleSelectionFailed) {
+                @if (session.subtitleEncoding; as encoding) {
+                  <p class="encoding-description">Decoded as {{ encodingLabel(encoding.sourceEncoding) }}. Saves use UTF-8.</p>
+                  @if (encoding.previewText) {
+                    <pre class="encoding-sample" aria-label="Decoded subtitle sample" dir="auto" tabindex="0">{{ encoding.previewText }}</pre>
+                  }
+                  @if (encoding.requiresReview) {
+                    <p class="encoding-description">Check the sample and select a different encoding if the characters look wrong.</p>
+                    <button
+                      type="button"
+                      [disabled]="subtitleControlsDisabled()"
+                      (click)="store.confirmSubtitleEncoding()"
+                    >Confirm decoded text</button>
+                  }
                 }
               }
-            </select>
-            @if (store.subtitleSelectionError(); as message) {
-              <p class="warning" role="alert">{{ message }} Select the SRT and choose its source encoding.</p>
-            }
-            <label for="subtitle-source-encoding">Source encoding</label>
-            <select
-              id="subtitle-source-encoding"
-              [value]="sourceEncoding()"
-              [disabled]="subtitleControlsDisabled() || (!subtitlePath() && store.state().subtitleCandidates.length === 0)"
-              (change)="selectSourceEncoding($event)"
-            >
-              @for (encoding of sourceEncodings; track encoding.value) {
-                <option [value]="encoding.value" [selected]="sourceEncoding() === encoding.value">{{ encoding.label }}</option>
-              }
-            </select>
-            @if (subtitlePath() === session.subtitlePath && !store.state().subtitleSelectionFailed) {
-              @if (session.subtitleEncoding; as encoding) {
-                <p class="encoding-description">Decoded as {{ encodingLabel(encoding.sourceEncoding) }}. Saves use UTF-8.</p>
-                @if (encoding.previewText) {
-                  <pre class="encoding-sample" aria-label="Decoded subtitle sample" dir="auto" tabindex="0">{{ encoding.previewText }}</pre>
-                }
-                @if (encoding.requiresReview) {
-                  <p class="encoding-description">Check the sample and select a different encoding if the characters look wrong.</p>
-                  <button
-                    type="button"
-                    [disabled]="subtitleControlsDisabled()"
-                    (click)="store.confirmSubtitleEncoding()"
-                  >Confirm decoded text</button>
-                }
-              }
-            }
-          </section>
+            </section>
+          </details>
 
           <section class="repair-controls" aria-label="Automatic timing repair">
-            <button
-              type="button"
-              class="primary"
-              [disabled]="!store.canStartRepair()"
-              (click)="store.startRepair()"
-            >Repair subtitles</button>
+            @if (state.repair?.state === 'cancelled' || state.repair?.state === 'failed') {
+              <button type="button" class="primary" [disabled]="!store.canStartRepair()" (click)="store.startRepair()">Retry repair</button>
+            } @else if (!automatic && !store.repairActive() && !reviewingRepair) {
+              <button type="button" class="primary" [disabled]="!store.canStartRepair()" (click)="store.startRepair()">Repair subtitles</button>
+            }
             @if (store.state().checkingRepairCapabilities) {
               <p role="status">Checking automatic timing availability…</p>
             } @else if (store.repairAvailabilityMessage(); as message) {
@@ -155,66 +163,102 @@
                   (click)="store.cancelRepair()"
                 >Cancel repair</button>
               } @else if (repair.state === 'completed') {
-                <p role="status">Timing estimate ready. Play the video to check alignment before saving.</p>
+                <p role="status">Timing analysis complete. Play the video to check alignment.</p>
+                <p>Estimated offset <strong>{{ repair.offsetMilliseconds }} ms</strong> · Timing scale <output>{{ state.timeScale.toFixed(6) }}×</output></p>
               } @else if (repair.state === 'cancelled') {
                 <p role="status">Timing repair cancelled.</p>
               }
             }
             @if (store.state().repairStatusUnknown) {
-              <p role="status">Automatic repair may still be running. You can adjust timing manually, retry cancellation, or close the workspace.</p>
+              <p role="status">Automatic repair may still be running. Retry cancellation or close the workspace.</p>
               <button type="button" [disabled]="subtitleControlsDisabled()" (click)="store.cancelRepair()">
                 Cancel repair
               </button>
             }
           </section>
 
-          <fieldset class="offset-controls" [disabled]="subtitleControlsDisabled()">
-            <legend>Timing correction</legend>
-            <p>Positive offsets show subtitles later. Negative offsets show them earlier.</p>
-            <div class="presets">
-              <button type="button" (click)="adjustOffset(-1000)">−1000 ms</button>
-              <button type="button" (click)="adjustOffset(-500)">−500 ms</button>
-              <button type="button" (click)="adjustOffset(-100)">−100 ms</button>
-              <button type="button" (click)="adjustOffset(100)">+100 ms</button>
-              <button type="button" (click)="adjustOffset(500)">+500 ms</button>
-              <button type="button" (click)="adjustOffset(1000)">+1000 ms</button>
-            </div>
-            <label for="offset-field">Exact offset (milliseconds)</label>
-            <input
-              id="offset-field"
-              data-testid="offset-field"
-              type="number"
-              min="-600000"
-              max="600000"
-              step="1"
-              [value]="store.state().offsetMilliseconds"
-              (input)="setExactOffset($event)"
-            />
-            @if (store.state().timeScale !== 1 || store.state().repair?.state === 'completed') {
-              <p>Estimated timing scale <output>{{ store.state().timeScale.toFixed(6) }}×</output></p>
-            }
-            @if (store.state().offsetMilliseconds !== 0 || store.state().timeScale !== 1 || store.state().repair?.state === 'completed') {
-              <button type="button" (click)="store.resetCorrection()">Reset correction</button>
-            }
-          </fieldset>
+          @if (!automatic && !store.repairActive() && !reviewingRepair) {
+            <fieldset class="offset-controls" [disabled]="subtitleControlsDisabled()">
+              <legend>Timing correction</legend>
+              <p>Positive offsets show subtitles later. Negative offsets show them earlier.</p>
+              <div class="presets">
+                <button type="button" (click)="adjustOffset(-1000)">−1000 ms</button>
+                <button type="button" (click)="adjustOffset(-500)">−500 ms</button>
+                <button type="button" (click)="adjustOffset(-100)">−100 ms</button>
+                <button type="button" (click)="adjustOffset(100)">+100 ms</button>
+                <button type="button" (click)="adjustOffset(500)">+500 ms</button>
+                <button type="button" (click)="adjustOffset(1000)">+1000 ms</button>
+              </div>
+              <label for="offset-field">Exact offset (milliseconds)</label>
+              <input
+                id="offset-field"
+                data-testid="offset-field"
+                type="number"
+                min="-600000"
+                max="600000"
+                step="1"
+                [value]="store.state().offsetMilliseconds"
+                (input)="setExactOffset($event)"
+              />
+              @if (state.offsetMilliseconds !== 0 || state.timeScale !== 1) {
+                <button type="button" (click)="store.resetCorrection()">Reset correction</button>
+              }
+            </fieldset>
+          }
 
           @if (session.sourceReadOnly) {
             <p class="read-only">Preview only: this source is read-only.</p>
           }
 
-          @if (store.state().savePlan; as plan) {
-            <section class="save-review" aria-live="polite">
-              <h3>Confirm subtitle save</h3>
-              <code>{{ plan.subtitlePath }}</code>
-              <span aria-hidden="true">→</span>
-              <code>{{ plan.backupPath }}</code>
-              <p>The corrected subtitle is saved as UTF-8. The backup preserves the original subtitle byte-for-byte. The video is not modified.</p>
-              <button
-                type="button"
-                class="primary"
-                [disabled]="!store.canExecuteSave()"
-                (click)="save()"
-              >Save corrected subtitle</button>
+          @if (state.savePlan || reviewingRepair) {
+            <section class="save-review">
+              <h3>{{ reviewingRepair ? 'Review subtitle repair' : 'Confirm subtitle save' }}</h3>
+              @if (state.savePlan; as plan) {
+                <code>{{ plan.subtitlePath }}</code>
+                <span aria-hidden="true">→</span>
+                <code>{{ plan.backupPath }}</code>
+                <p>The corrected subtitle is saved as UTF-8. The backup preserves the original subtitle byte-for-byte. The video is not modified.</p>
+              } @else if (!session.sourceReadOnly && !state.error) {
+                @if (state.phase === 'planning' || store.canPlanSave()) {
+                  <p role="status">Preparing save review…</p>
+                } @else {
+                  <p role="status">No changes to save.</p>
+                }
+              }
+              @if (reviewingRepair) {
+                <details class="fine-tune">
+                  <summary>Adjust timing (optional) · {{ state.offsetMilliseconds }} ms</summary>
+                  <label for="offset-field">Offset (milliseconds)</label>
+                  <input
+                    id="offset-field"
+                    data-testid="offset-field"
+                    type="number"
+                    required
+                    min="-600000"
+                    max="600000"
+                    step="1"
+                    [disabled]="state.phase !== 'planning' && subtitleControlsDisabled()"
+                    [value]="state.offsetMilliseconds"
+                    [attr.aria-invalid]="invalidRepairOffset()"
+                    aria-describedby="offset-hint"
+                    (input)="setExactOffset($event)"
+                  />
+                  <p id="offset-hint">Negative values show subtitles earlier. Positive values show them later.</p>
+                  @if (invalidRepairOffset()) {
+                    <p class="error" role="alert">Enter a whole number from −600000 to 600000.</p>
+                  }
+                </details>
+              }
+              @if (state.savePlan) {
+                <button
+                  type="button"
+                  class="primary"
+                  [disabled]="!store.canExecuteSave() || invalidRepairOffset()"
+                  (click)="save()"
+                >Save corrected subtitle</button>
+              } @else if (state.error && store.canPlanSave()) {
+                <button type="button" [disabled]="invalidRepairOffset()" (click)="reviewSave()">Retry review</button>
+              }
             </section>
           } @else if (store.state().saveResult; as result) {
             <section class="save-success" aria-live="polite">

@@ -29,6 +29,7 @@ export class MediaPreviewDialogComponent implements AfterViewInit {
   readonly sourceEncodings = sourceEncodingOptions;
   readonly encodingLabel = encodingLabel;
   readonly sourceEncoding = signal<TextEncodingKind>('auto');
+  readonly invalidRepairOffset = signal(false);
   readonly subtitlePath = computed(() =>
     this.store.state().subtitleSelectionPath ?? this.store.state().session?.subtitlePath ?? '',
   );
@@ -58,7 +59,7 @@ export class MediaPreviewDialogComponent implements AfterViewInit {
     }
   });
   readonly playbackFailed = computed(() =>
-    this.store.state().phase === 'ready' && this.playbackError(),
+    ['ready', 'review'].includes(this.store.state().phase) && this.playbackError(),
   );
 
   @ViewChild('dialog', { read: ElementRef, static: true })
@@ -87,7 +88,9 @@ export class MediaPreviewDialogComponent implements AfterViewInit {
       queueMicrotask(() => this.attachPlayback(url, mode));
     });
     effect(() => {
-      if (this.store.state().phase === 'saved') this.sourceEncoding.set('auto');
+      const state = this.store.state();
+      if (state.phase === 'saved') this.sourceEncoding.set('auto');
+      if (state.repair?.state !== 'completed') this.invalidRepairOffset.set(false);
     });
   }
 
@@ -102,10 +105,12 @@ export class MediaPreviewDialogComponent implements AfterViewInit {
   }
 
   setExactOffset(event: Event): void {
-    const value = Number((event.target as HTMLInputElement | null)?.value);
-    if (Number.isFinite(value)) {
-      this.store.setOffset(value);
+    const field = event.target as HTMLInputElement;
+    if (this.store.state().repair?.state === 'completed') {
+      this.invalidRepairOffset.set(!field.validity.valid);
+      if (this.invalidRepairOffset()) return;
     }
+    this.store.setOffset(field.valueAsNumber);
   }
 
   adjustOffset(deltaMilliseconds: number): void {
@@ -291,5 +296,5 @@ export class MediaPreviewDialogComponent implements AfterViewInit {
 }
 
 function isInteractiveControl(target: EventTarget | null): boolean {
-  return target instanceof Element && !!target.closest('button, input, textarea, select, video');
+  return target instanceof Element && !!target.closest('button, input, textarea, select, video, summary');
 }

@@ -157,12 +157,45 @@ describe('MediaPreviewDialogComponent', () => {
     expect(store.selectSubtitle).toHaveBeenCalledWith('/Movies/movie.srt', 'big5');
   });
 
-  it('shows cancellable progress and locks manual controls while repair is running', () => {
+  it('hides manual controls in Repair until the review and offers one optional offset', () => {
+    const context = { ...readyState().context!, automaticRepair: true };
+    store.state.set(readyState({ context }));
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('.offset-controls')).toBeNull();
+    expect(fixture.nativeElement.querySelector('#offset-field')).toBeNull();
+    expect(fixture.nativeElement.querySelector('.subtitle-options').open).toBe(false);
+    expect(buttonOrNull('Repair subtitles')).toBeNull();
+
+    store.state.set(readyState({
+      context, phase: 'review', offsetMilliseconds: -200, timeScale: 1.05,
+      repair: { state: 'completed', stage: 'Ready', percent: 100, offsetMilliseconds: -200, timeScale: 1.05 },
+      savePlan: {
+        planId: 'plan', expiresAt: '2026-09-01T10:10:00Z',
+        subtitlePath: '/Movies/movie.srt', backupPath: '/Movies/movie_original.srt',
+        offsetMilliseconds: -200, canExecute: true,
+      },
+    }));
+    store.canExecuteSave.set(true);
+    fixture.detectChanges();
+    expect(buttonOrNull('+500 ms')).toBeNull();
+    const field = fixture.nativeElement.querySelector('.save-review details #offset-field') as HTMLInputElement;
+    expect(field.value).toBe('-200');
+    field.value = '';
+    field.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+    expect(button('Save corrected subtitle').disabled).toBe(true);
+    expect(store.setOffset).not.toHaveBeenCalled();
+    field.value = '-350';
+    field.dispatchEvent(new Event('input'));
+    expect(store.setOffset).toHaveBeenCalledWith(-350);
+  });
+
+  it('shows cancellable progress and hides manual controls while repair is running', () => {
     store.state.set(readyState({ repair: { state: 'running', stage: 'Analyzing audio', percent: 35 } }));
     store.repairActive.set(true);
     fixture.detectChanges();
     expect(fixture.nativeElement.querySelector('progress').value).toBe(35);
-    expect(fixture.nativeElement.querySelector('fieldset').disabled).toBe(true);
+    expect(fixture.nativeElement.querySelector('.offset-controls')).toBeNull();
     expect(fixture.nativeElement.querySelector('#subtitle-path').disabled).toBe(true);
     button('Cancel repair').click();
     expect(store.cancelRepair).toHaveBeenCalledOnce();
@@ -227,6 +260,9 @@ describe('MediaPreviewDialogComponent', () => {
     video.dispatchEvent(new Event('error'));
     fixture.detectChanges();
 
+    expect(fixture.nativeElement.textContent).toContain('Direct playback failed');
+    store.state.set(readyState({ phase: 'review' }));
+    fixture.detectChanges();
     expect(fixture.nativeElement.textContent).toContain('Direct playback failed');
     expect(store.retryWithFallback).not.toHaveBeenCalled();
     button('Prepare compatible preview').click();

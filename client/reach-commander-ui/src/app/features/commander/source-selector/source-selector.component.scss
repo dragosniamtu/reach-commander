@@ -17,3 +17,6 @@
 .access-policy.read-only { color: var(--warning); }
 .access-policy.writable { color: var(--success); }
 .access-policy b { font-size: inherit; }
+@media (max-width: 900px) {
+  .source-strip { padding: 3px 5px; scrollbar-width: none; }
+}

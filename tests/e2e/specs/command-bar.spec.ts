@@ -15,9 +15,17 @@ for (const theme of ['default', 'norton', 'windows95']) {
     const buttons = bar.locator('button');
     await expect(buttons).toHaveCount(7);
 
-    for (const width of [320, 390, 720, 844, 1440]) {
-      await page.setViewportSize({ width, height: 844 });
-      await bar.scrollIntoViewIfNeeded();
+    for (const [width, height] of [[320, 568], [390, 844], [720, 844], [844, 390], [1440, 844]]) {
+      await page.setViewportSize({ width, height });
+      await expect(bar).toBeInViewport({ ratio: 1 });
+      await expect(page.locator('.topbar')).toBeInViewport({ ratio: 1 });
+      for (const pane of [page.getByTestId('left-panel'), page.getByTestId('right-panel')]) {
+        await expect(pane).toBeInViewport({ ratio: 0.99 });
+        await expect(pane.getByRole('tablist')).toBeInViewport({ ratio: 0.99 });
+        const files = pane.locator('.table-scroll');
+        await expect(files).toBeInViewport({ ratio: 0.99 });
+        expect((await files.boundingBox())!.height).toBeGreaterThanOrEqual(64);
+      }
       const bounds = (await bar.boundingBox())!;
       expect(bounds.x).toBeGreaterThanOrEqual(0);
       expect(bounds.x + bounds.width).toBeLessThanOrEqual(width);
@@ -65,6 +73,33 @@ test('keeps compact command labels inside their buttons with a wide system font'
         contained: text.left >= bounds.left && text.right <= bounds.right };
     }));
     for (const label of labels) expect(label.contained, `${theme}: ${JSON.stringify(label)}`).toBe(true);
+  }
+});
+
+test('scrolls files independently and keeps the commands on screen when the phone rotates', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 700 });
+  await page.goto('/');
+  const first = page.getByTestId('left-panel');
+  const second = page.getByTestId('right-panel');
+  await second.locator('tr[data-path="/Movies"]').dblclick();
+  await expect(second.locator('tr[data-path="/Movies/Gladiator II.mkv"]')).toBeVisible();
+  const firstList = first.locator('.table-scroll');
+  const secondList = second.locator('.table-scroll');
+  for (const [width, height] of [[390, 700], [568, 320], [390, 844]]) {
+    await page.setViewportSize({ width, height });
+    const stacked = width < height;
+    await expect(first).toHaveAccessibleName(stacked ? 'top file panel' : 'left file panel');
+    await expect(second).toHaveAccessibleName(stacked ? 'bottom file panel' : 'right file panel');
+    const a = (await first.boundingBox())!;
+    const b = (await second.boundingBox())!;
+    expect(stacked ? b.y - a.y - a.height : b.x - a.x - a.width).toBeGreaterThan(0);
+    await firstList.evaluate((list) => { list.scrollTop = 0; });
+    await secondList.evaluate((list) => { list.scrollTop = list.scrollHeight; });
+    expect(await secondList.evaluate((list) => list.scrollTop)).toBeGreaterThan(0);
+    expect(await firstList.evaluate((list) => list.scrollTop)).toBe(0);
+    await expect(page.locator('.command-bar')).toBeInViewport({ ratio: 1 });
+    await expect(first.getByRole('tablist')).toBeInViewport({ ratio: 1 });
+    await expect(second.getByRole('tablist')).toBeInViewport({ ratio: 1 });
   }
 });
 

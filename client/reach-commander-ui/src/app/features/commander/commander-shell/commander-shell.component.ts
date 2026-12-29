@@ -889,7 +889,9 @@ export class CommanderShellComponent implements OnInit {
   openSubtitleRepair(opener: HTMLElement): void {
     const context = this.subtitleRepairContext();
     if (context) {
-      this.openMediaPreview({ side: this.store.activePanel(), context, opener });
+      this.openMediaPreview({
+        side: this.store.activePanel(), context: { ...context, automaticRepair: true }, opener,
+      });
     }
   }
 

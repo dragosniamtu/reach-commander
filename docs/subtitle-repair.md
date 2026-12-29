@@ -1,12 +1,12 @@
 # Repair existing subtitles
 
-Select an MP4, MKV or AVI video, open **Menu → Subtitles → Repair subtitles**, and choose an SRT
-in the video's directory. The existing synchronization player also provides repair
-controls. Repair keeps the subtitle's wording in its original language. It does
-not generate a translation or change the video.
+Select an MP4, MKV or AVI video and open **Menu → Subtitles → Repair subtitles**.
+ReachCommander loads the same-name SRT and starts timing analysis automatically.
+If the video has no matching SRT, select one from the video's directory. Repair
+keeps the original wording, language and video intact.
 
-Review the decoded text first. UTF-8 and BOM-marked UTF-16 are recognized directly.
-Legacy encodings can be ambiguous: select the source encoding whose preview shows
+UTF-8 and BOM-marked UTF-16 are recognized directly. When a legacy encoding needs
+review, select the source encoding whose preview shows
 the correct characters, then confirm the text. Options cover Windows Central and
 Eastern European, Cyrillic, Greek, Turkish, Hebrew, Arabic, Baltic and Vietnamese
 encodings, Thai, Shift-JIS, GBK, Big5, Korean and Latin-1/2. Any language already
@@ -21,13 +21,17 @@ drift. It uses local WebRTC speech detection and the pinned ffsubsync aligner on
 CPU. It requires neither Whisper transcription nor downloaded translation models,
 internet access during processing, an API key or a GPU.
 
-Preview the result at several points before saving. Manual offset adjustment can
-fine-tune the estimate. Noise, sparse dialogue or subtitles for a different edit
-can produce an unusable or inaccurate estimate; one global transform cannot repair
-arbitrary missing/inserted scenes. Cancelling or closing the preview publishes no
-subtitle changes.
+The review opens automatically after analysis. Play the video at several points
+to check alignment. To fine-tune the estimate, expand **Adjust timing (optional)**
+at the end of the review and edit the offset in milliseconds. Negative values
+show subtitles earlier and positive values show them later. The preview and save
+review update automatically, keeping the estimated timing rate.
 
-**Review save** shows the target and its unique backup name. Saving writes UTF-8 to
+Noise, sparse dialogue or subtitles for a different edit can produce an inaccurate
+estimate. A single timing adjustment cannot repair arbitrary missing or inserted
+scenes. Cancelling or closing the preview leaves the file unchanged.
+
+The review shows the target and its unique backup name. **Save corrected subtitle** writes UTF-8 to
 the original subtitle path and preserves its original bytes as `<stem>_original.srt`,
 then `<stem>_original (2).srt` when needed. An encoding-only repair is also possible.
 Read-only sources allow preview but cannot save. File changes after loading or
@@ -58,8 +62,8 @@ sudo reachcommander subtitles enable
 
 No model download is required for repair. Model downloads remain necessary for
 **Generate Subtitles**. A running older worker does not advertise synchronization;
-the repair UI explains that it must be updated. Manual encoding and offset repair
-remain available without the worker.
+the repair UI explains that it must be updated. To adjust timing manually without
+the worker, open the video with Enter or a double-click.
 
 The single supervisor consumes generation and repair requests sequentially. Repair
 uses separate `repair-requests` and `repair-results` mailboxes so generation cleanup

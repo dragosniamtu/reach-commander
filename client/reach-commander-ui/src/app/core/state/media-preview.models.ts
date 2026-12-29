@@ -8,6 +8,7 @@ import {
 } from '../api/api.models';
 
 export interface MediaPreviewContext {
+  readonly automaticRepair?: boolean;
   readonly sourceId: string;
   readonly videoPath: string;
   readonly videoName: string;

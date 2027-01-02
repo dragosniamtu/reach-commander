@@ -5,6 +5,7 @@ using ReachCommander.Api;
 using ReachCommander.Api.Authentication;
 using ReachCommander.Api.Errors;
 using ReachCommander.Api.Uploads;
+using ReachCommander.Application.Diagnostics;
 using ReachCommander.Application.Sources;
 using ReachCommander.Infrastructure;
 using ReachCommander.Api.SystemUpdates;
@@ -53,6 +54,7 @@ app.UseRouting();
 app.UseRateLimiter();
 app.UseAuthentication();
 app.UseAuthorization();
+app.UseMiddleware<ApplicationLogMiddleware>();
 app.UseMiddleware<SystemMutationGateMiddleware>();
 
 if (app.Environment.IsDevelopment())
@@ -73,6 +75,7 @@ await app.Services
     .GetRequiredService<ISourceCatalog>()
     .GetDefinitionsAsync(CancellationToken.None);
 
+app.Services.GetRequiredService<RecentApplicationLog>().Info("System", "server_started", "ReachCommander started.");
 app.Run();
 
 public partial class Program;

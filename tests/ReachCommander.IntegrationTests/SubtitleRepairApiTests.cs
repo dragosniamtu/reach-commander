@@ -12,6 +12,15 @@ namespace ReachCommander.IntegrationTests;
 
 public sealed class SubtitleRepairApiTests
 {
+    [Fact]
+    public async Task Logs_require_authentication()
+    {
+        await using var factory = new ReachCommanderApiFactory(useRealSecurity: true);
+        using var client = factory.CreateClient();
+        using var response = await client.GetAsync("/api/logs");
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+    }
+
     [Theory]
     [InlineData("GET", "/api/media-previews/repair-capabilities")]
     [InlineData("POST", "/api/media-previews/11111111-1111-1111-1111-111111111111/repair")]
@@ -92,6 +101,21 @@ public sealed class SubtitleRepairApiTests
         Assert.Contains("Привіт, світе!", repaired);
         Assert.Contains("00:00:10,900 --> 00:00:12,980", repaired);
         Assert.Equal(new byte[] { 0, 1, 2 }, File.ReadAllBytes(videoPath));
+
+        using var logs = await client.GetAsync("/api/logs");
+        logs.EnsureSuccessStatusCode();
+        Assert.True(logs.Headers.CacheControl?.NoStore);
+        var entries = await logs.Content.ReadFromJsonAsync<JsonElement[]>();
+        Assert.NotNull(entries);
+        Assert.Contains(entries, e => e.GetProperty("code").GetString() == "subtitle_encoding_review_required");
+        Assert.Contains(entries, e => e.GetProperty("code").GetString() == "subtitle_repair_completed");
+        Assert.Equal("subtitle_saved", entries[0].GetProperty("code").GetString());
+        var text = string.Join(" ", entries.SelectMany(e => e.EnumerateObject()).Select(p => p.Value.ToString()));
+        Assert.DoesNotContain("repair.mp4", text);
+        Assert.DoesNotContain("repair.srt", text);
+        Assert.DoesNotContain("Привіт", text);
+        Assert.DoesNotContain(session.ToString(), text);
+        Assert.DoesNotContain(factory.WorkspaceRoot, text);
     }
 
     private sealed class Probe : IMediaProbeRunner

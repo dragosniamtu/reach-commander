@@ -11,6 +11,7 @@ import { Injectable } from '@angular/core';
 import { filter, firstValueFrom, map, Observable } from 'rxjs';
 import {
   CommanderApiPort,
+  ApplicationLogEntry,
   ArchiveDirectoryDto,
   ArchiveFormat,
   ArchiveExtractionOperationDto,
@@ -62,6 +63,10 @@ import {
 export class ReachCommanderApi extends CommanderApiPort {
   constructor(private readonly http: HttpClient) {
     super();
+  }
+
+  getApplicationLogs(): Promise<readonly ApplicationLogEntry[]> {
+    return firstValueFrom(this.http.get<readonly ApplicationLogEntry[]>('/api/logs'));
   }
 
   getSystemMetrics(): Promise<SystemMetricsDto> {

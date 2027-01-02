@@ -62,6 +62,7 @@ describe('MediaPreviewDialogComponent', () => {
     subtitleSelectionError: signal(null),
     repairAvailabilityMessage: signal(null),
     mediaUrl: signal<string | null>(null),
+    recordPlaybackChange: vi.fn(),
     setOffset: vi.fn(),
     setVideoTime: vi.fn(),
     selectSubtitle: vi.fn(() => Promise.resolve()),
@@ -99,6 +100,15 @@ describe('MediaPreviewDialogComponent', () => {
   afterEach(() => {
     fixture.destroy();
     vi.restoreAllMocks();
+  });
+
+  it('displays errors even if repair could not open the preview session', () => {
+    store.state.set(readyState({
+      session: null, phase: 'failed',
+      error: { code: 'media_probe_failed', detail: 'The video could not be inspected.' },
+    }));
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('[role=alert]')?.textContent).toContain('could not be inspected');
   });
 
   it('renders the selected same-name SRT and subtitle text as DOM text', () => {
@@ -273,6 +283,7 @@ describe('MediaPreviewDialogComponent', () => {
     const video = fixture.nativeElement.querySelector('video') as HTMLVideoElement;
 
     video.dispatchEvent(new Event('error'));
+    video.dispatchEvent(new Event('error'));
     fixture.detectChanges();
     expect(fixture.nativeElement.textContent).toContain('Direct playback failed');
 
@@ -280,6 +291,7 @@ describe('MediaPreviewDialogComponent', () => {
     fixture.detectChanges();
 
     expect(fixture.nativeElement.textContent).not.toContain('Direct playback failed');
+    expect(store.recordPlaybackChange.mock.calls).toEqual([['failed'], ['recovered']]);
   });
 
   it('keeps the current media attached when unrelated preview state changes', async () => {
@@ -428,6 +440,7 @@ function readyState(overrides: Partial<MediaPreviewState> = {}): MediaPreviewSta
     timeScale: 1,
     repair: null,
     repairStatusUnknown: false,
+    repairRetrying: false,
     repairCapabilities: null,
     checkingRepairCapabilities: false,
     videoTimeMilliseconds: 0,

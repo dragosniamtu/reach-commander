@@ -1,5 +1,6 @@
 import {
   CommanderApiPort,
+  ApplicationLogEntry,
   CreateDirectoryRequestDto,
   DeletePreviewDto,
   DeletePreviewRequestDto,
@@ -35,6 +36,10 @@ import {
 } from '../core/api/api.models';
 
 export abstract class CommanderApiTestBase extends CommanderApiPort {
+  override getApplicationLogs(): Promise<readonly ApplicationLogEntry[]> {
+    return unsupported();
+  }
+
   override getSourceManagementStatus(): Promise<SourceManagementCapabilityDto> {
     return unsupported();
   }

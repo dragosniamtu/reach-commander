@@ -27,6 +27,12 @@ at the end of the review and edit the offset in milliseconds. Negative values
 show subtitles earlier and positive values show them later. The preview and save
 review update automatically, keeping the estimated timing rate.
 
+If a status check is interrupted, the dialog briefly shows **Retrying repair status**.
+ReachCommander checks the same job again. It does not restart the analysis.
+After closing the dialog, open **Menu → Logs** in the same tab and search for
+`repair` to see server results and connection interruptions. A completed analysis
+means the correction was ready for review. Look for `subtitle_saved` to confirm a save.
+
 Noise, sparse dialogue or subtitles for a different edit can produce an inaccurate
 estimate. A single timing adjustment cannot repair arbitrary missing or inserted
 scenes. Cancelling or closing the preview leaves the file unchanged.

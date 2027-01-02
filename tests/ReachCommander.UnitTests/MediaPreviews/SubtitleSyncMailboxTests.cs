@@ -21,7 +21,7 @@ public sealed class SubtitleSyncMailboxTests
             { Enabled = true, SharedPath = root }));
         using var fixture = new SubtitleSaveTests.Fixture();
         using var service = new SubtitleRepairService(fixture.Sessions, fixture.PathSecurity, engine,
-            Options.Create(new MediaPreviewOptions()));
+            Options.Create(new MediaPreviewOptions()), new());
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
         var invalid = WriteOrphan("[]");
 

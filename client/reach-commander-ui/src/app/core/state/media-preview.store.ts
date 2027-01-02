@@ -1,6 +1,6 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { DestroyRef, Inject, Injectable, InjectionToken, computed, signal } from '@angular/core';
-import { CommanderApiPort, MediaPreviewDto, SubtitleRepairStatusDto, TextEncodingKind } from '../api/api.models';
+import { ApplicationLogEntry, CommanderApiPort, MediaPreviewDto, SubtitleRepairStatusDto, TextEncodingKind } from '../api/api.models';
 import { ProtectedStateResetService } from '../auth/protected-state-reset.service';
 import {
   AdjustedSubtitleCue,
@@ -48,6 +48,9 @@ export class MediaPreviewStore {
   private completionHandler: (() => void) | null = null;
 
   readonly state = this.mutableState.asReadonly();
+  private readonly events = signal<readonly ApplicationLogEntry[]>([]);
+  readonly recentEvents = this.events.asReadonly();
+
   readonly adjustedCues = computed<readonly AdjustedSubtitleCue[]>(() => {
     const state = this.state();
     if (state.subtitleSelectionFailed || ['selectingSubtitle', 'refreshingSaved', 'savedRefreshFailed'].includes(state.phase)) {
@@ -216,6 +219,15 @@ export class MediaPreviewStore {
     });
   }
 
+  recordPlaybackChange(change: 'failed' | 'recovered'): void {
+    if (!this.state().session) return;
+    if (change === 'failed') {
+      this.log('warning', 'playback_failed', 'The browser could not play the video preview.');
+    } else {
+      this.log('info', 'playback_recovered', 'The video preview became playable again.');
+    }
+  }
+
   setVideoTime(videoTimeMilliseconds: number): void {
     if (this.state().phase === 'closed' || !Number.isFinite(videoTimeMilliseconds)) {
       return;
@@ -313,6 +325,7 @@ export class MediaPreviewStore {
     this.mutableState.update((state) => ({
       ...state,
       repair: { state: 'queued', stage: 'Starting timing correction', percent: 0 },
+      repairRetrying: false,
       error: null,
     }));
     const starting = this.api.startSubtitleRepair(sessionId);
@@ -339,6 +352,7 @@ export class MediaPreviewStore {
     this.mutableState.set({
       ...state,
       repair: { state: 'cancelling', stage: 'Stopping timing correction', percent: state.repair?.percent ?? 0 },
+      repairRetrying: false,
       repairStatusUnknown: false,
     });
     await this.repairStarting?.catch(() => undefined);
@@ -439,8 +453,10 @@ export class MediaPreviewStore {
       }
     } catch {
       if (this.isCurrent(token, context)) {
+        const error = safeCode('subtitle_saved_refresh_failed');
+        this.log('warning', error.code, error.detail);
         this.mutableState.update((current) => ({
-          ...current, phase: 'savedRefreshFailed', error: safeCode('subtitle_saved_refresh_failed'),
+          ...current, phase: 'savedRefreshFailed', error,
         }));
       }
     }
@@ -491,6 +507,13 @@ export class MediaPreviewStore {
     });
   }
 
+  // Only store local descriptions and allowlisted codes. HTTP bodies and URLs can contain file data.
+  private log(level: ApplicationLogEntry['level'], code: string, message: string): void {
+    const area = this.state().context?.automaticRepair ? 'Subtitle repair' : 'Media preview';
+    const entry = { timestamp: new Date().toISOString(), level, area, code, message };
+    this.events.update(events => [entry, ...events.slice(0, 49)]);
+  }
+
   private hasReviewedSubtitle(state: MediaPreviewState): boolean {
     const session = state.session;
     return !state.subtitleSelectionFailed && !!session?.subtitlePath &&
@@ -508,6 +531,10 @@ export class MediaPreviewStore {
     status: SubtitleRepairStatusDto,
     applyCorrection = true,
   ): void {
+    if (this.state().repairRetrying) {
+      this.log('info', 'repair_status_resumed', 'Subtitle repair status updates resumed.');
+      this.mutableState.update(state => ({ ...state, repairRetrying: false }));
+    }
     if (status.state === 'failed' && applyCorrection) {
       this.failRepair(safeCode(status.errorCode ?? 'subtitle_repair_failed'));
       return;
@@ -529,11 +556,10 @@ export class MediaPreviewStore {
         offsetMilliseconds,
         timeScale,
         saveResult: null,
-        error: null,
       }));
       void this.planSave();
     } else {
-      this.mutableState.update((state) => ({ ...state, repair: status, error: null }));
+      this.mutableState.update((state) => ({ ...state, repair: status }));
     }
     if (this.repairActive()) this.scheduleRepairPoll(sessionId, token, applyCorrection);
   }
@@ -553,7 +579,9 @@ export class MediaPreviewStore {
         if (!retryableRepairRequest(error) || ++this.repairPollFailures >= maximumRepairPollFailures) {
           this.handleRepairStatusLoss(safe);
         } else {
-          this.mutableState.update((state) => ({ ...state, error: safe }));
+          const reason = error instanceof HttpErrorResponse && error.status ? `HTTP ${error.status}` : 'connection lost';
+          this.log('warning', safe.code, `Could not check subtitle repair (${reason}). Retrying automatically.`);
+          this.mutableState.update((state) => ({ ...state, repairRetrying: true }));
           this.scheduleRepairPoll(sessionId, token, applyCorrection);
         }
       }
@@ -565,15 +593,17 @@ export class MediaPreviewStore {
     if (error.code === 'preview_session_expired' || error.code === 'preview_session_stale') {
       this.failRepair(error);
     } else {
+      this.log('error', error.code, 'Lost contact with subtitle repair. Its final status is unknown.');
       this.mutableState.update((state) => ({
-        ...state, repair: null, repairStatusUnknown: true, error: null,
+        ...state, repair: null, repairStatusUnknown: true, repairRetrying: false,
       }));
     }
   }
 
   private failRepair(error: MediaPreviewClientError): void {
+    this.log('error', error.code, error.detail);
     this.mutableState.update((state) => ({
-      ...state, repair: { state: 'failed', stage: 'Timing correction failed', percent: 0 }, error,
+      ...state, repair: { state: 'failed', stage: 'Timing correction failed', percent: 0 }, repairRetrying: false, error,
     }));
     if (error.code === 'subtitle_repair_disabled' || error.code === 'subtitle_repair_unavailable') {
       this.mutableState.update((state) => ({
@@ -614,15 +644,16 @@ export class MediaPreviewStore {
     const state = this.state();
     const phase = session.phase === 'ready' && state.saveResult ? 'saved' : session.phase;
     const keepReview = phase === 'ready' && state.phase === 'review';
+    const failure = phase === 'failed' ? safeSessionFailure(session) : null;
+    if (failure) this.log('error', failure.code, failure.detail);
     this.mutableState.set({
       ...state,
       phase: keepReview ? 'review' : phase,
       session: Object.freeze({ ...session, cues: Object.freeze([...session.cues]) }),
       subtitleCandidates,
       savePlan: keepReview ? state.savePlan : null,
-      error: phase === 'failed'
-        ? safeSessionFailure(session)
-        : null,
+      // Only a new user action clears a repair or save failure, never a playback heartbeat.
+      error: failure ?? state.error,
       requestToken: token,
     });
     if (phase === 'probing' ||
@@ -673,14 +704,12 @@ export class MediaPreviewStore {
   private schedulePoll(token: number, context: MediaPreviewContext): void {
     this.clearPoll();
     if (++this.pollAttempts > maximumPollAttempts) {
-      this.mutableState.update((state) => ({
-        ...state,
-        phase: 'failed',
-        error: {
-          code: 'media_preview_poll_timeout',
-          detail: 'The browser-compatible preview did not become ready in time.',
-        },
-      }));
+      const error = {
+        code: 'media_preview_poll_timeout',
+        detail: 'The browser-compatible preview did not become ready in time.',
+      };
+      this.log('error', error.code, error.detail);
+      this.mutableState.update((state) => ({ ...state, phase: 'failed', error }));
       return;
     }
     this.pollHandle = this.scheduler.schedule(
@@ -704,9 +733,10 @@ export class MediaPreviewStore {
       if (this.isCurrent(token, context)) {
         const safe = safeProblem(error);
         if (safe.code === 'preview_not_ready' || safe.code === 'media_preview_rate_limited') {
-          this.mutableState.update((state) => ({ ...state, error: safe }));
+          this.log('warning', safe.code, 'Video preview status temporarily unavailable. Retrying automatically.');
           this.schedulePoll(token, context);
         } else {
+          this.log('error', safe.code, safe.detail);
           this.mutableState.update((state) => ({ ...state, phase: 'failed', error: safe }));
         }
       }
@@ -722,17 +752,16 @@ export class MediaPreviewStore {
     if (!this.isCurrent(token, context)) {
       return;
     }
-    this.mutableState.update((state) => ({
-      ...state,
-      phase: fallbackPhase,
-      error: safeProblem(error),
-    }));
+    const safe = safeProblem(error);
+    this.log('error', safe.code, safe.detail);
+    this.mutableState.update((state) => ({ ...state, phase: fallbackPhase, error: safe }));
   }
 
   private reset(): void {
     if (this.disposed) {
       return;
     }
+    this.events.set([]);
     this.opener = null;
     this.invalidatePolling();
     this.invalidateRepair();
@@ -849,6 +878,7 @@ function closedState(requestToken = 0): MediaPreviewState {
     timeScale: 1,
     repair: null,
     repairStatusUnknown: false,
+    repairRetrying: false,
     repairCapabilities: null,
     checkingRepairCapabilities: false,
     videoTimeMilliseconds: 0,

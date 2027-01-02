@@ -57,6 +57,7 @@ export interface MediaPreviewState {
   readonly timeScale: number;
   readonly repair: SubtitleRepairStatusDto | null;
   readonly repairStatusUnknown: boolean;
+  readonly repairRetrying: boolean;
   readonly repairCapabilities: SubtitleRepairCapabilitiesDto | null;
   readonly checkingRepairCapabilities: boolean;
   readonly videoTimeMilliseconds: number;

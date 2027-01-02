@@ -737,7 +737,17 @@ export interface TextEncodingOperationDto {
   readonly errorDetail: string | null;
 }
 
+export interface ApplicationLogEntry {
+  readonly timestamp: string;
+  readonly level: 'info' | 'warning' | 'error';
+  readonly area: string;
+  readonly message: string;
+  readonly code: string;
+}
+
 export abstract class CommanderApiPort {
+  abstract getApplicationLogs(): Promise<readonly ApplicationLogEntry[]>;
+
   abstract getSystemMetrics(): Promise<SystemMetricsDto>;
 
   abstract getSystemUpdate(): Promise<SystemUpdateStatusDto>;

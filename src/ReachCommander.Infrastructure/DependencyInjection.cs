@@ -3,6 +3,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using ReachCommander.Application.Authentication;
+using ReachCommander.Application.Diagnostics;
 using ReachCommander.Application.Sources;
 using ReachCommander.Application.Files;
 using ReachCommander.Application.SystemMetrics;
@@ -148,6 +149,7 @@ public static class DependencyInjection
         services.AddHostedService<MediaPreviewWorker>();
         services.AddSubtitleGeneration(configuration);
         services.AddSingleton<ISubtitleSyncEngine, SubtitleSyncMailbox>();
+        services.AddSingleton<RecentApplicationLog>();
         services.AddSingleton<SubtitleRepairService>();
         services.AddSingleton<ISubtitleRepairService>(provider => provider.GetRequiredService<SubtitleRepairService>());
         services.AddHostedService(provider => provider.GetRequiredService<SubtitleRepairService>());

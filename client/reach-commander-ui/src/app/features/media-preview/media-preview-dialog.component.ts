@@ -287,10 +287,12 @@ export class MediaPreviewDialogComponent implements AfterViewInit {
   }
 
   onPlaybackError(): void {
+    if (!this.playbackError()) this.store.recordPlaybackChange('failed');
     this.playbackError.set(true);
   }
 
   onPlaybackReady(): void {
+    if (this.playbackError()) this.store.recordPlaybackChange('recovered');
     this.playbackError.set(false);
   }
 }

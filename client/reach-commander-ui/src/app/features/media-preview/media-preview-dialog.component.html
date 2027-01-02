@@ -68,6 +68,9 @@
       </section>
 
       <aside class="subtitle-column" aria-label="Subtitle timing controls">
+        @if (store.state().error; as error) {
+          <p class="error" role="alert">{{ error.detail }}</p>
+        }
         @if (store.state().session; as session) {
           @let state = store.state();
           @let automatic = state.context?.automaticRepair;
@@ -155,7 +158,7 @@
             }
             @if (store.state().repair; as repair) {
               @if (store.repairActive()) {
-                <p role="status">{{ repair.stage }} · {{ repair.percent }}%</p>
+                <p role="status">{{ state.repairRetrying ? 'Retrying repair status…' : repair.stage }} · {{ repair.percent }}%</p>
                 <progress aria-label="Automatic timing repair progress" [value]="repair.percent" max="100"></progress>
                 <button
                   type="button"
@@ -272,10 +275,6 @@
             <button type="button" class="primary review-save" (click)="reviewSave()">
               Review save
             </button>
-          }
-
-          @if (store.state().error; as error) {
-            <p class="error" role="alert">{{ error.detail }}</p>
           }
         }
       </aside>

@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Security.Cryptography;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
+using ReachCommander.Application.Diagnostics;
 using ReachCommander.Application.Files;
 using ReachCommander.Application.MediaPreviews;
 
@@ -9,9 +10,10 @@ namespace ReachCommander.Infrastructure.MediaPreviews;
 
 internal sealed class SubtitleRepairService(
     MediaPreviewSessionStore sessions, IPathSecurityService pathSecurity,
-    ISubtitleSyncEngine engine, IOptions<MediaPreviewOptions> options)
+    ISubtitleSyncEngine engine, IOptions<MediaPreviewOptions> options, RecentApplicationLog log)
     : BackgroundService, ISubtitleRepairService
 {
+    private const string LogArea = "Subtitle repair";
     private static readonly SubtitleRepairStatus Idle = new("idle", "Ready to repair timing");
     private readonly ConcurrentDictionary<Guid, Work> _jobs = new();
     private readonly SemaphoreSlim _gate = new(1, 1);
@@ -23,7 +25,8 @@ internal sealed class SubtitleRepairService(
     public override async Task StartAsync(CancellationToken cancellationToken)
     {
         try { await engine.RecoverAsync(cancellationToken); _initialized = true; }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or MediaPreviewException) { }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or MediaPreviewException)
+        { log.Failure(LogArea, "subtitle_repair_unavailable"); }
         sessions.SubtitleReplaced += CancelReplacedSubtitle;
         await base.StartAsync(cancellationToken);
     }
@@ -94,6 +97,7 @@ internal sealed class SubtitleRepairService(
     private async Task RunAsync(StoredMediaPreviewSession session, Work work)
     {
         var subtitle = work.Subtitle;
+        log.Info(LogArea, "subtitle_repair_started", "Started timing analysis.");
         try
         {
             var result = await engine.SynchronizeAsync(session.VideoPhysicalPath, subtitle.Document.TimingReference(), status =>
@@ -108,14 +112,24 @@ internal sealed class SubtitleRepairService(
             if (Math.Abs((double)result.OffsetMilliseconds) > options.Value.MaximumOffsetMilliseconds)
                 throw MediaPreviewException.SubtitleOffsetInvalid();
             _ = subtitle.Document.RenderWithTiming(result.OffsetMilliseconds, result.TimeScale);
+            log.Info(LogArea, "subtitle_repair_completed", "Timing analysis completed. Ready for review.");
             work.Status = new("completed", "Timing correction ready to preview", 100, result.OffsetMilliseconds, result.TimeScale);
         }
         catch (OperationCanceledException) when (work.Cancellation.IsCancellationRequested)
-        { work.Status = new("cancelled", "Timing correction cancelled"); }
+        {
+            log.Info(LogArea, "subtitle_repair_cancelled", "Timing analysis cancelled.");
+            work.Status = new("cancelled", "Timing correction cancelled");
+        }
         catch (MediaPreviewException ex)
-        { work.Status = new("failed", "Timing correction failed", ErrorCode: ex.Code); }
+        {
+            log.Failure(LogArea, ex.Code);
+            work.Status = new("failed", "Timing correction failed", ErrorCode: ex.Code);
+        }
         catch (Exception)
-        { work.Status = new("failed", "Timing correction failed", ErrorCode: "subtitle_repair_failed"); }
+        {
+            log.Failure(LogArea);
+            work.Status = new("failed", "Timing correction failed", ErrorCode: "subtitle_repair_failed");
+        }
     }
 
     private async Task ValidateAsync(StoredMediaPreviewSession session, StoredSubtitle subtitle, CancellationToken token)
@@ -153,6 +167,8 @@ internal sealed class SubtitleRepairService(
                     if (_jobs.Values.All(job => job.Completion.IsCompleted))
                     {
                         await engine.RecoverAsync(stoppingToken);
+                        if (!_initialized)
+                            log.Info(LogArea, "subtitle_repair_recovered", "Subtitle repair recovered after startup.");
                         _initialized = true;
                     }
                 }

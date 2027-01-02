@@ -298,6 +298,67 @@ describe('MediaPreviewStore', () => {
     expect(store.adjustedCues()[0]?.startMilliseconds).toBe(1000);
   });
 
+  it('retries a transient status failure without flashing an error and keeps a safe history', async () => {
+    await openReady(store, api);
+    api.repairPollError = new HttpErrorResponse({ status: 503, error: { code: 'private-path', detail: 'secret' } });
+    await store.startRepair();
+    await scheduler.runNext();
+    expect(store.state().error).toBeNull();
+    expect(store.state().repairRetrying).toBe(true);
+
+    api.repairPollError = null;
+    api.repairPoll = Promise.resolve({ state: 'running', stage: 'Analyzing audio', percent: 40 });
+    await scheduler.runNext();
+    expect(store.state().repairRetrying).toBe(false);
+    await store.close();
+    expect(store.recentEvents()).toMatchObject([
+      { level: 'info', message: expect.stringContaining('resumed') },
+      { level: 'warning', message: expect.stringContaining('503') },
+    ]);
+    expect(JSON.stringify(store.recentEvents())).not.toMatch(/secret|private-path/);
+    protectedState.reset();
+    expect(store.recentEvents()).toEqual([]);
+  });
+
+  it('keeps a failed repair visible when the video heartbeat succeeds', async () => {
+    const opening = store.open({ ...context(), automaticRepair: true }, null);
+    const playing = ready({ playbackMode: 'hls', transcodeActive: true });
+    api.resolveCreate(playing);
+    await opening;
+    const first = scheduler.runNext();
+    api.resolveStatus(playing);
+    await first;
+    api.repairPoll = Promise.resolve({
+      state: 'failed', stage: 'Failed', percent: 0, errorCode: 'subtitle_no_audio',
+    });
+    await scheduler.runNext();
+    expect(store.state().error?.code).toBe('subtitle_no_audio');
+    const next = scheduler.runNext();
+    api.resolveStatus(playing);
+    await next;
+    expect(store.state().error?.code).toBe('subtitle_no_audio');
+    await store.startRepair();
+    expect(store.state().error).toBeNull();
+  });
+
+  it('does not replace a real repair failure with a temporary video rate limit', async () => {
+    const opening = store.open({ ...context(), automaticRepair: true }, null);
+    api.resolveCreate(ready({ playbackMode: 'hls', transcodeActive: true }));
+    await opening;
+    const poll = scheduler.runNext();
+    api.resolveStatus(ready({ playbackMode: 'hls', transcodeActive: true }));
+    await poll;
+    api.repairPoll = Promise.resolve({
+      state: 'failed', stage: 'Failed', percent: 0, errorCode: 'subtitle_repair_limit',
+    });
+    await scheduler.runNext();
+    const limited = scheduler.runNext();
+    api.rejectStatus(new HttpErrorResponse({ status: 429, error: { code: 'media_preview_rate_limited' } }));
+    await limited;
+    expect(store.state().error?.code).toBe('subtitle_repair_limit');
+    expect(store.recentEvents()[0]).toMatchObject({ level: 'warning', code: 'media_preview_rate_limited' });
+  });
+
   it('stops retrying failed repair status and lets the user cancel or edit manually', async () => {
     await openReady(store, api);
     api.repairPollError = new HttpErrorResponse({ status: 503 });

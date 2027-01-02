@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Options;
+using ReachCommander.Application.Diagnostics;
 using ReachCommander.Application.MediaPreviews;
 using ReachCommander.Infrastructure.MediaPreviews;
 
@@ -15,7 +16,7 @@ public sealed class SubtitleRepairServiceTests
         var session = await fixture.OpenAsync();
         var engine = new SyncEngine(block: true);
         using var service = new SubtitleRepairService(fixture.Sessions, fixture.PathSecurity, engine,
-            Options.Create(new MediaPreviewOptions()));
+            Options.Create(new MediaPreviewOptions()), new());
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(3));
         await service.StartAsync(default(CancellationToken));
         await service.StartAsync(session.SessionId, timeout.Token);
@@ -37,7 +38,7 @@ public sealed class SubtitleRepairServiceTests
         using var fixture = new SubtitleSaveTests.Fixture();
         var session = await fixture.OpenAsync();
         using var service = new SubtitleRepairService(fixture.Sessions, fixture.PathSecurity, new SyncEngine(),
-            Options.Create(new MediaPreviewOptions()));
+            Options.Create(new MediaPreviewOptions()), new());
         await service.StartAsync(default(CancellationToken));
         await service.StartAsync(session.SessionId, default);
         var status = await WaitAsync(service, session.SessionId);
@@ -55,7 +56,7 @@ public sealed class SubtitleRepairServiceTests
         using var fixture = new SubtitleSaveTests.Fixture();
         var session = await fixture.OpenAsync();
         using var service = new SubtitleRepairService(fixture.Sessions, fixture.PathSecurity, new SyncEngine(),
-            Options.Create(new MediaPreviewOptions()));
+            Options.Create(new MediaPreviewOptions()), new());
         await service.StartAsync(default(CancellationToken));
         File.Copy(fixture.SubtitlePath, Path.Combine(fixture.MoviesPath, "alternate.srt"));
 
@@ -95,7 +96,7 @@ public sealed class SubtitleRepairServiceTests
         var session = await fixture.OpenAsync();
         var engine = new SyncEngine(block: true);
         using var service = new SubtitleRepairService(fixture.Sessions, fixture.PathSecurity, engine,
-            Options.Create(new MediaPreviewOptions()));
+            Options.Create(new MediaPreviewOptions()), new());
         await service.StartAsync(default(CancellationToken));
         await service.StartAsync(session.SessionId, default);
         await engine.Started.Task.WaitAsync(TimeSpan.FromSeconds(3));
@@ -125,7 +126,7 @@ public sealed class SubtitleRepairServiceTests
         var session = await fixture.OpenAsync();
         var engine = new SyncEngine(block: true);
         using var service = new SubtitleRepairService(fixture.Sessions, fixture.PathSecurity, engine,
-            Options.Create(new MediaPreviewOptions()));
+            Options.Create(new MediaPreviewOptions()), new());
         await service.StartAsync(default(CancellationToken));
         await service.StartAsync(session.SessionId, default);
         await engine.Started.Task.WaitAsync(TimeSpan.FromSeconds(3));
@@ -146,7 +147,38 @@ public sealed class SubtitleRepairServiceTests
         }
     }
 
-    private sealed class SyncEngine(bool block = false) : ISubtitleSyncEngine
+    [Fact]
+    public void Log_snapshots_retain_only_the_newest_200_events_in_reverse_order()
+    {
+        var log = new RecentApplicationLog();
+        for (var i = 0; i < 205; i++) log.Info("System", "test", $"Event {i}");
+        var result = log.Snapshot();
+        Assert.Equal(200, result.Length);
+        Assert.Equal("Event 204", result[0].Message);
+        Assert.Equal("Event 5", result[^1].Message);
+    }
+
+    [Theory]
+    [InlineData("subtitle_no_audio", "subtitle_no_audio")]
+    [InlineData("private-worker-detail", "subtitle_repair_failed")]
+    public async Task Records_one_safe_background_failure_even_when_status_is_read_repeatedly(string code, string expected)
+    {
+        using var fixture = new SubtitleSaveTests.Fixture();
+        var session = await fixture.OpenAsync();
+        var log = new RecentApplicationLog();
+        using var service = new SubtitleRepairService(fixture.Sessions, fixture.PathSecurity,
+            new SyncEngine(failure: code), Options.Create(new MediaPreviewOptions()), log);
+        await service.StartAsync(default(CancellationToken));
+        await service.StartAsync(session.SessionId, default);
+        Assert.Equal("failed", (await WaitAsync(service, session.SessionId)).State);
+        _ = await service.GetAsync(session.SessionId, default);
+        var entry = Assert.Single(log.Snapshot(), e => e.Level == "error");
+        Assert.Equal(expected, entry.Code);
+        Assert.DoesNotContain("private", entry.ToString());
+        await service.StopAsync(default);
+    }
+
+    private sealed class SyncEngine(bool block = false, string? failure = null) : ISubtitleSyncEngine
     {
         public TaskCompletionSource Started { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public TaskCompletionSource Cancelled { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -157,6 +189,7 @@ public sealed class SubtitleRepairServiceTests
             Assert.DoesNotContain("Hello", subtitleSrt);
             Assert.Contains("00:00:01,000", subtitleSrt);
             Started.TrySetResult();
+            if (failure is not null) throw new MediaPreviewException(failure, "private description");
             if (block)
             {
                 try { await Task.Delay(Timeout.Infinite, token); }

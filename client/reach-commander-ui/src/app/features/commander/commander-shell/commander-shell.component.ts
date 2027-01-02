@@ -2,8 +2,10 @@ import {
   ChangeDetectionStrategy,
   Component,
   DestroyRef,
+  Injector,
   OnInit,
   ViewChild,
+  afterNextRender,
   computed,
   inject,
   signal,
@@ -29,6 +31,7 @@ import { SourceRemovalRequest } from '../source-selector/source-selector.compone
 import { CommandBarComponent } from '../command-bar/command-bar.component';
 import { SystemMetricsWidgetComponent } from '../../system-metrics/system-metrics-widget.component';
 import { SystemMetricsDetailsComponent } from '../../system-metrics/system-metrics-details.component';
+import { ApplicationLogsComponent } from '../../application-logs/application-logs.component';
 import { UploadDialogComponent } from '../../uploads/upload-dialog.component';
 import { MultiRenameStore } from '../../../core/state/multi-rename-store';
 import { MultiRenameDialogComponent } from '../../multi-rename/multi-rename-dialog.component';
@@ -87,6 +90,7 @@ export interface CreateDirectoryDialogContext {
     CommandBarComponent,
     SystemMetricsWidgetComponent,
     SystemMetricsDetailsComponent,
+    ApplicationLogsComponent,
     UploadDialogComponent,
     MultiRenameDialogComponent,
     RenameDialogComponent,
@@ -132,6 +136,7 @@ export class CommanderShellComponent implements OnInit {
   readonly initializationError = signal<string | null>(null);
   readonly menuOpen = signal(false);
   readonly metricsOpen = signal(false);
+  readonly logsOpen = signal(false);
   readonly uploadOpener = signal<HTMLElement | null>(null);
   readonly extractionOpener = signal<HTMLElement | null>(null);
   readonly fileOperationOpener = signal<HTMLElement | null>(null);
@@ -266,6 +271,7 @@ export class CommanderShellComponent implements OnInit {
   activeToolbar?: ActivePanelToolbarComponent;
 
   private readonly keyboard = inject(CommanderKeyboardService);
+  private readonly injector = inject(Injector);
   private readonly destroyRef = inject(DestroyRef);
   private readonly protectedState = inject(ProtectedStateResetService);
 
@@ -292,6 +298,7 @@ export class CommanderShellComponent implements OnInit {
       this.initializationError.set(null);
       this.menuOpen.set(false);
       this.metricsOpen.set(false);
+      this.logsOpen.set(false);
       this.trashOpen.set(false);
       this.createDirectoryContext.set(null);
       this.systemUpdateDialogStatus.set(null);
@@ -351,6 +358,10 @@ export class CommanderShellComponent implements OnInit {
   }
 
   execute(command: CommanderCommand): void {
+    if (this.logsOpen()) {
+      if (command.type === 'escape') this.closeLogs();
+      return;
+    }
     if (this.subtitles.dialog() !== 'closed') {
       if (command.type === 'escape') this.closeSubtitles();
       return;
@@ -457,6 +468,12 @@ export class CommanderShellComponent implements OnInit {
         this.handleFunctionKey(command.key);
         break;
     }
+  }
+
+  closeLogs(): void {
+    this.logsOpen.set(false);
+    // A native modal keeps the rest of the page inert until it leaves the DOM.
+    afterNextRender(() => this.activeToolbar?.focusMenu(), { injector: this.injector });
   }
 
   openMetrics(): void {

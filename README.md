@@ -437,6 +437,18 @@ Permanent deletion never silently replaces Trash. The UI and API require this ex
 
 Back up `/data` for authentication plus durable operation metadata, and back up each writable source's `.reachcommander-trash` when deleted files must remain recoverable. Uninstallers do not remove source-local Trash. Read-only sources may be copied from but cannot be moved, deleted, restored into, or used for MkDir. None of these controls replaces filesystem backups.
 
+## Recent application logs
+
+Open **Menu → Logs** to search recent events and filter by severity. Choose **Issues**
+to see warnings and errors together. **Refresh** fetches new server events without
+clearing your filters. Timestamps use your device's local time.
+
+The server keeps its last 200 events in memory until restart, including subtitle
+repair results, save confirmations, selected file operations and API failures.
+The current tab also keeps up to 50 media events, including interrupted requests
+and retries, until you reload or sign out. The viewer omits file paths, subtitle
+text, credentials and raw exception details. Host and container logs remain separate.
+
 ## Local AI subtitle generation
 
 To keep an existing translation and repair its encoding or timing, select its video

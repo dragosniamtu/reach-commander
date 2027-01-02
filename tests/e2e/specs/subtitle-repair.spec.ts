@@ -2,7 +2,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Locator } from "@playwright/test";
-import { openSubtitlesMenu, selectTheme } from "../support/application-menu";
+import { openApplicationMenu, openSubtitlesMenu, selectTheme } from "../support/application-menu";
 
 test.use({ serviceWorkers: "block" });
 
@@ -83,6 +83,7 @@ for (const theme of ["default", "norton", "windows95"]) {
     let capabilityChecks = 0;
     let starts = 0;
     let cancellations = 0;
+    let simulateOutage = legacy;
     await page.route("**/api/media-previews/repair-capabilities", (route) => {
       capabilityChecks++;
       return route.fulfill({
@@ -106,6 +107,10 @@ for (const theme of ["default", "norton", "windows95"]) {
         });
       }
       const completed = method === "GET" && starts === 2;
+      if (completed && simulateOutage) {
+        simulateOutage = false;
+        return route.fulfill({ status: 503, json: { detail: "private worker output" } });
+      }
       return route.fulfill({
         json: completed
           ? {
@@ -179,6 +184,10 @@ for (const theme of ["default", "norton", "windows95"]) {
     await expect(offset).toHaveCount(0);
 
     await dialog.getByRole("button", { name: "Retry repair" }).click();
+    if (legacy) {
+      await expect(dialog.getByText(/Retrying repair status/)).toBeVisible();
+      await expect(dialog.getByRole("alert")).toHaveCount(0);
+    }
     const save = dialog.getByRole("button", { name: "Save corrected subtitle" });
     await expect(save).toBeEnabled();
     await expect(dialog.getByLabel("Source encoding")).toBeHidden();
@@ -232,6 +241,15 @@ for (const theme of ["default", "norton", "windows95"]) {
 
     // Reopen normally to check the manual controls against the corrected subtitle.
     if (theme === "default") {
+      await openApplicationMenu(page);
+      await page.getByRole("button", { name: "Logs", exact: true }).click();
+      const logs = page.getByRole("dialog", { name: "Logs", exact: true });
+      await expect(logs.getByText(/Could not check subtitle repair.*503/)).toBeVisible();
+      await expect(logs.getByText(/repair status updates resumed/)).toBeVisible();
+      await expect(logs.getByText("subtitle_saved", { exact: true }).first()).toBeVisible();
+      await expect(logs).not.toContainText("private worker output");
+      await expect(logs).not.toContainText("Repair Movie");
+      await logs.getByRole("button", { name: "Close" }).click();
       const firstSave = readFileSync(subtitlePath);
       await panel.locator(`tr[data-path="/${folderName}/Repair Movie.mp4"]`).dblclick();
       const dialog = page.getByRole("dialog", { name: "Synchronize subtitles" });

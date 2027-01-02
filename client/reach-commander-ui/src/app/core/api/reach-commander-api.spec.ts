@@ -174,6 +174,15 @@ describe('ReachCommanderApi', () => {
     await expect(operationResult).resolves.toEqual(operation);
   });
 
+  it('reads recent logs without sending file names or filter text', async () => {
+    const result = api.getApplicationLogs();
+    const request = http.expectOne('/api/logs');
+    expect(request.request.method).toBe('GET');
+    expect(request.request.params.keys()).toEqual([]);
+    request.flush([]);
+    await expect(result).resolves.toEqual([]);
+  });
+
   it('requests the cached system snapshot from the read-only route', async () => {
     const expected = systemMetricsResponse();
     const result = api.getSystemMetrics();
